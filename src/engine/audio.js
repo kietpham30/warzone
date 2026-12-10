@@ -9,7 +9,9 @@ export class AudioEngine {
     this.comp = null;
     this.noiseBuffer = null;
     this.volume = 0.7;
+    this.musicVolume = 0.3;
     this.muted = false;
+    this.ambient = null;
   }
 
   ensure() {
@@ -46,6 +48,75 @@ export class AudioEngine {
   setMuted(m) {
     this.muted = m;
     if (this.master) this.master.gain.value = m ? 0 : this.volume;
+  }
+
+  setMusicVolume(v) {
+    this.musicVolume = Math.max(0, Math.min(1, v));
+    if (this.ambient && this.ctx) {
+      this.ambient.gain.gain.setTargetAtTime(this.musicVolume * 0.6, this.ctx.currentTime, 0.4);
+    }
+  }
+
+  /** Nhạc nền trầm lặp bằng WebAudio (không cần file ngoài). */
+  startAmbient() {
+    this.ensure();
+    if (!this.ctx || this.ambient) return;
+    const ctx = this.ctx;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 240;
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.value = 55;
+    const g1 = ctx.createGain();
+    g1.gain.value = 0.22;
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.value = 82.41;
+    osc2.detune.value = -7;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.12;
+
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.07;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 90;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(filter);
+    g2.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    osc1.start();
+    osc2.start();
+    lfo.start();
+    gain.gain.setTargetAtTime(this.musicVolume * 0.6, ctx.currentTime, 1.2);
+    this.ambient = { gain, filter, osc1, osc2, lfo };
+  }
+
+  stopAmbient() {
+    if (!this.ambient || !this.ctx) return;
+    const a = this.ambient;
+    this.ambient = null;
+    const t = this.ctx.currentTime;
+    a.gain.gain.cancelScheduledValues(t);
+    a.gain.gain.setValueAtTime(Math.max(0.0001, a.gain.gain.value), t);
+    a.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+    setTimeout(() => {
+      try {
+        a.osc1.stop();
+        a.osc2.stop();
+        a.lfo.stop();
+        a.gain.disconnect();
+      } catch {}
+    }, 900);
   }
 
   route(pan = 0, gainMul = 1) {
@@ -202,6 +273,25 @@ export class AudioEngine {
   launch() {
     this.noise({ dur: 0.25, gain: 0.4, freq: 600, q: 0.9, type: 'lowpass' });
     this.tone({ freq: 140, slideTo: 300, dur: 0.18, gain: 0.2, type: 'sawtooth' });
+  }
+
+  matchStart() {
+    if (!this.ctx) return;
+    this.tone({ freq: 392, dur: 0.16, gain: 0.16, type: 'square' });
+    this.tone({ freq: 523.25, dur: 0.16, gain: 0.16, type: 'square', delay: 0.16 });
+    this.tone({ freq: 783.99, dur: 0.34, gain: 0.18, type: 'square', delay: 0.32 });
+  }
+
+  matchEnd(win = true) {
+    if (!this.ctx) return;
+    if (win) {
+      this.tone({ freq: 523.25, dur: 0.18, gain: 0.18, type: 'square' });
+      this.tone({ freq: 659.25, dur: 0.18, gain: 0.18, type: 'square', delay: 0.18 });
+      this.tone({ freq: 783.99, dur: 0.35, gain: 0.2, type: 'square', delay: 0.36 });
+    } else {
+      this.tone({ freq: 311, dur: 0.25, gain: 0.15, type: 'sawtooth' });
+      this.tone({ freq: 233, dur: 0.4, gain: 0.15, type: 'sawtooth', delay: 0.22 });
+    }
   }
 
   uiClick() {

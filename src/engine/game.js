@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { World } from './world.js';
+import { World, MAPS } from './world.js';
+import { MAP_IDS } from './maps.js';
 import { Effects } from './effects.js';
 import { Physics } from './physics.js';
 import { Player } from './player.js';
@@ -8,7 +9,8 @@ import { BotManager, BOT_DIFFICULTIES } from './bots.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
 import { Fighter } from './entities.js';
-import { WEAPON_BY_ID } from './weapons.js';
+import { WEAPONS, WEAPON_BY_ID } from './weapons.js';
+import { getMode } from './modes.js';
 import { NetworkClient } from '../net/network.js';
 import { dataService } from '../supabase.js';
 import { clamp, rand, sanitizeName } from '../util.js';
@@ -36,6 +38,11 @@ export class Game {
     this.stateAccum = 0;
     this.scoreboardTimer = 0;
     this.statsSaved = false;
+    this.mapId = null;
+    this.matchDef = null;
+    this.matchOver = false;
+    this.gunGameTier = 0;
+    this.lastMatchStats = null;
 
     this.initRenderer(canvas);
     this.hud = new HUD(hudContainer);
@@ -77,10 +84,19 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(76, 1, 0.06, 600);
     this.camera.position.set(0, 20, 40);
 
-    this.world = new World(this.scene);
+    // Dựng sẵn cả 3 bản đồ, chỉ bật bản đồ đang chơi để đổi map tức thời.
+    this.worlds = {};
+    for (const id of MAP_IDS) this.worlds[id] = new World(this.scene, id);
+    const startId = MAPS[this.settings.map] ? this.settings.map : 'industrial';
+    this.world = this.worlds[startId];
+    this.world.setVisible(true);
+    this.mapId = startId;
+    this.scene.fog = new THREE.FogExp2(this.world.meta.fog.color, this.world.meta.fog.density);
+
     this.effects = new Effects(this.scene);
+    this.effects.dust.material.color.set(this.world.meta.dust);
     this.physics = new Physics(this.scene);
-    this.physics.buildWorld(this.world.colliders);
+    this.physics.setWorld(this.world.colliders);
 
     this.player = new Player({
       camera: this.camera,
@@ -123,6 +139,28 @@ export class Game {
     });
   }
 
+  /** Chuyển bản đồ: bật nhóm mesh mới, đổi sương mù, va chạm và vật thể vật lý. */
+  setMap(mapId) {
+    const id = MAPS[mapId] ? mapId : 'industrial';
+    const world = this.worlds[id];
+    if (!world) return;
+    if (this.world && this.world !== world) this.world.setVisible(false);
+    world.setVisible(true);
+    this.world = world;
+    this.mapId = id;
+    this.scene.fog = new THREE.FogExp2(world.meta.fog.color, world.meta.fog.density);
+    if (this.effects) this.effects.dust.material.color.set(world.meta.dust);
+    if (this.player) this.player.char.colliders = world.colliders;
+    if (this.bots) {
+      this.bots.world = world;
+      for (const bot of this.bots.bots) bot.char.colliders = world.colliders;
+    }
+    if (this.physics) {
+      this.physics.clear();
+      this.physics.setWorld(world.colliders);
+    }
+  }
+
   bindCanvas() {
     this.canvas.addEventListener('mousedown', () => {
       if (this.active && !this.paused && !this.input.locked) {
@@ -144,13 +182,20 @@ export class Game {
 
   // ---------------------------------------------------------------- modes
 
-  startSolo(name, difficulty = 'normal') {
+  startSolo(name, options = {}) {
+    const opts = typeof options === 'string' ? { difficulty: options } : options;
     this.cleanupMatch();
+    this.setMap(opts.map || this.settings.map || 'industrial');
+    const mode = getMode(opts.mode || this.settings.mode);
     this.mode = 'solo';
     this.active = true;
     this.paused = false;
     this.matchTime = 0;
     this.statsSaved = false;
+    this.matchOver = false;
+    this.matchDef = mode;
+    this.gunGameTier = 0;
+    this.lastMatchStats = null;
     this.player.name = sanitizeName(name, 'Người chơi');
     this.player.sensitivity = this.settings.sensitivity;
     this.player.shakeEnabled = this.settings.shake;
@@ -161,20 +206,40 @@ export class Game {
 
     const spawn = this.world.randomSpawn(this.player.char.pos, 0);
     this.player.spawn(spawn);
+    this.weapons.switchLock = !mode.weaponFree;
     this.weapons.refillAll();
-    this.weapons.equip(2, true);
+    this.weapons.equip(mode.startSlot ?? this.slotForWeapon(opts.weapon), true);
 
-    this.bots.spawn(6, this.player, difficulty);
+    this.bots.spawn(mode.bots, this.player, opts.difficulty || this.settings.difficulty);
     const diff = BOT_DIFFICULTIES[this.bots.difficulty] || BOT_DIFFICULTIES.normal;
     this.hud.show(true);
-    this.hud.setMode(`ĐẤU VỚI BOT · 6 đối thủ · ${diff.label}`);
+    this.hud.setMode(`${this.world.meta.tag.toUpperCase()} · ${mode.bots} ĐỐI THỦ · ${diff.label.toUpperCase()}`);
+    this.hud.setObjective(this.objectiveLabel());
     this.hud.setScores(0, 0);
     this.hud.setHealth(100);
-    this.hud.setTimer(0);
+    this.hud.setTimer(mode.duration > 0 ? mode.duration : 0);
     this.hud.showRespawn(false);
-    this.hud.toast(`Trận đấu bắt đầu! Độ khó ${diff.label} — tiêu diệt 6 bot.`);
+    this.hud.toast(this.startToast(mode, diff), 2800);
     this.updateScoreboard();
+    this.audio.matchStart();
     this.requestLockSafe();
+  }
+
+  slotForWeapon(weaponId) {
+    const idx = WEAPONS.findIndex((w) => w.id === weaponId);
+    return idx >= 0 ? idx : 2;
+  }
+
+  objectiveLabel() {
+    if (!this.matchDef) return 'MULTIPLAYER';
+    if (this.matchDef.id === 'gungame') return `GUN GAME · CẤP ${this.gunGameTier + 1}/${WEAPONS.length}`;
+    return this.matchDef.name;
+  }
+
+  startToast(mode, diff) {
+    if (mode.id === 'gungame') return 'GUN GAME — mỗi mạng lên một cấp súng. Bắt đầu bằng súng lục!';
+    if (mode.id === 'ffa') return `FREE FOR ALL — 30 mạng hoặc 5 phút. Bot cũng đánh lẫn nhau (${diff.label})!`;
+    return `LUYỆN TẬP — ${mode.bots} bot (${diff.label}). Tự do thử súng và tập ngắm.`;
   }
 
   async startOnline(name, address, options = {}) {
@@ -204,17 +269,23 @@ export class Game {
     this.paused = false;
     this.matchTime = 0;
     this.statsSaved = false;
+    this.matchDef = null;
+    this.matchOver = false;
+    this.gunGameTier = 0;
+    this.setMap(welcome.map || 'industrial');
     this.player.kills = 0;
     this.player.deaths = 0;
     this.player.streak = 0;
 
     const spawn = this.world.randomSpawn(null, 0);
     this.player.spawn(spawn);
+    this.weapons.switchLock = false;
     this.weapons.refillAll();
     this.weapons.equip(2, true);
 
     this.hud.show(true);
     this.hud.setMode(this.onlineModeLabel(welcome.players.length));
+    this.hud.setObjective(`${(MAPS[this.mapId] || MAPS.industrial).name} · MULTIPLAYER`);
     this.hud.setScores(0, 0);
     this.hud.setHealth(100);
     this.hud.setTimer(0);
@@ -252,6 +323,11 @@ export class Game {
     this.roomCode = null;
     this.respawnTimer = 0;
     this.stateAccum = 0;
+    this.matchDef = null;
+    this.matchOver = false;
+    this.gunGameTier = 0;
+    this.lastMatchStats = null;
+    if (this.weapons) this.weapons.switchLock = false;
     if (this.network) {
       this.network.disconnect();
       this.network = null;
@@ -531,6 +607,103 @@ export class Game {
     bot.deaths += 1;
     bot.deadTimer = rand(3.5, 5.5);
     this.updateScoreboard();
+
+    if (this.matchDef?.id === 'gungame') this.advanceGunGame();
+    else this.checkScoreLimit();
+  }
+
+  /** Bot hạ bot: FFA thật sự — cập nhật điểm, killfeed và hồi sinh nạn nhân. */
+  onBotKilledByBot(killerBot, victimBot, weapon) {
+    killerBot.kills += 1;
+    victimBot.deaths += 1;
+    this.hud.killfeed(killerBot.fighter.name, victimBot.fighter.name, weapon.short, false, false);
+
+    const dir = new THREE.Vector3().subVectors(victimBot.fighter.pos, killerBot.fighter.pos).setY(0);
+    if (dir.lengthSq() < 0.01) dir.set(rand(-1, 1), 0, rand(-1, 1));
+    dir.normalize();
+    this.physics.spawnRagdoll(victimBot.fighter.pos.clone(), dir);
+    victimBot.fighter.die();
+    victimBot.deadTimer = rand(3.5, 5.5);
+    this.updateScoreboard();
+
+    if (this.matchDef?.id === 'ffa' && this.matchDef.scoreLimit && killerBot.kills >= this.matchDef.scoreLimit) {
+      this.endMatch('limit');
+    }
+  }
+
+  advanceGunGame() {
+    const maxTier = WEAPONS.length - 1;
+    if (this.gunGameTier < maxTier) {
+      this.gunGameTier += 1;
+      this.weapons.equip(this.gunGameTier, true);
+      this.audio.hitmarker(true);
+      this.hud.toast(`Lên cấp súng: ${WEAPONS[this.gunGameTier].name}`, 1500);
+      this.hud.setObjective(this.objectiveLabel());
+    }
+    this.checkScoreLimit();
+  }
+
+  checkScoreLimit() {
+    if (!this.matchDef || !this.matchDef.scoreLimit) return;
+    if (this.player.kills >= this.matchDef.scoreLimit) this.endMatch('limit');
+  }
+
+  soloStandings() {
+    const entries = [
+      { name: this.player.name, kills: this.player.kills, deaths: this.player.deaths, isSelf: true },
+      ...this.bots.bots.map((bot) => ({
+        name: bot.fighter.name,
+        kills: bot.kills,
+        deaths: bot.deaths,
+        isSelf: false,
+      })),
+    ];
+    entries.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+    return entries;
+  }
+
+  endMatch(reason) {
+    if (this.mode !== 'solo' || !this.matchDef || this.matchOver) return;
+    this.matchOver = true;
+    this.paused = true;
+    this.input.exitLock();
+    this.input.reset();
+    this.hud.toggleScoreboard(false);
+    this.hud.showRespawn(false);
+
+    const mode = this.matchDef;
+    const board = this.soloStandings();
+    const placement = board.findIndex((e) => e.isSelf) + 1;
+    const stats = {
+      mode: mode.id,
+      modeName: mode.name,
+      map: this.mapId,
+      mapName: this.world.meta.name,
+      kills: this.player.kills,
+      deaths: this.player.deaths,
+      streak: this.player.bestStreak,
+      durationSec: Math.round(this.matchTime),
+      reason,
+      win: placement === 1,
+      placement,
+      board,
+    };
+    this.lastMatchStats = stats;
+    this.audio.matchEnd(stats.win);
+
+    if (!this.statsSaved) {
+      this.statsSaved = true;
+      dataService
+        .saveMatch({
+          name: this.player.name,
+          kills: stats.kills,
+          deaths: stats.deaths,
+          mode: 'solo',
+          durationSec: stats.durationSec,
+        })
+        .catch(() => {});
+    }
+    this.callbacks.onMatchEnd?.(stats);
   }
 
   onLocalDamage(amount, fromName) {
@@ -730,7 +903,17 @@ export class Game {
 
     this.hud.toggleScoreboard(this.input.isDown('Tab'));
     this.hud.setHealth(this.player.alive ? this.player.hp : 0);
-    this.hud.setTimer(this.matchTime);
+    if (this.matchDef && this.matchDef.duration > 0) {
+      const remaining = Math.max(0, this.matchDef.duration - this.matchTime);
+      this.hud.setTimer(remaining);
+      if (remaining <= 0) {
+        this.endMatch('time');
+        this.input.endFrame();
+        return;
+      }
+    } else {
+      this.hud.setTimer(this.matchTime);
+    }
 
     this.input.endFrame();
   }

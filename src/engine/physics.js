@@ -30,10 +30,14 @@ export class Physics {
     this.casings = [];
     this.grenades = [];
     this.ragdolls = [];
+    this.staticBodies = [];
     this.worldBuilt = false;
   }
 
-  buildWorld(colliders) {
+  /** Dựng lại toàn bộ vật thể tĩnh khi đổi bản đồ (bỏ tường của map cũ). */
+  setWorld(colliders) {
+    for (const body of this.staticBodies) this.world.removeBody(body);
+    this.staticBodies = [];
     for (const c of colliders) {
       const hx = (c.max.x - c.min.x) / 2;
       const hy = (c.max.y - c.min.y) / 2;
@@ -49,6 +53,7 @@ export class Physics {
         ),
       });
       this.world.addBody(body);
+      this.staticBodies.push(body);
     }
     this.worldBuilt = true;
   }

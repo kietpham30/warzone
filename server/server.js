@@ -17,6 +17,12 @@ let nextId = 1;
 const MAX_ROOM_PLAYERS = 16;
 const MAX_ROOMS = 200;
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAP_IDS = new Set(['industrial', 'desert', 'urban']);
+
+function sanitizeMap(raw) {
+  const id = String(raw || '').toLowerCase();
+  return MAP_IDS.has(id) ? id : 'industrial';
+}
 
 function makeRoomCode() {
   for (let tries = 0; tries < 50; tries++) {
@@ -171,7 +177,7 @@ function statusPage() {
         const d = await r.json();
         const el = document.getElementById('players');
         el.innerHTML = d.roomList.length
-          ? '<b>Phòng đang mở:</b> ' + d.roomList.map(r => r.code + ' (' + r.players + '/' + r.max + (r.locked ? ', có mật khẩu' : '') + ')').join(' · ')
+          ? '<b>Phòng đang mở:</b> ' + d.roomList.map(r => r.code + ' (' + r.players + '/' + r.max + (r.map ? ', ' + r.map : '') + (r.locked ? ', có mật khẩu' : '') + ')').join(' · ')
           : '<span style="color:#90a0ad">Chưa có phòng nào. Hãy là người tạo phòng đầu tiên!</span>';
       }catch{}
     }
@@ -188,6 +194,7 @@ const server = http.createServer((req, res) => {
       players: r.players.size,
       max: MAX_ROOM_PLAYERS,
       locked: !!r.password,
+      map: r.map || 'industrial',
     }));
     const body = JSON.stringify({
       name: 'Warzone Arena',
@@ -256,6 +263,7 @@ wss.on('connection', (ws) => {
         room = {
           code,
           password: sanitizePassword(msg.password),
+          map: sanitizeMap(msg.map),
           players: new Map(),
           createdAt: Date.now(),
         };
@@ -264,7 +272,7 @@ wss.on('connection', (ws) => {
         const code = msg.room ? cleanRoomCode(msg.room) : 'LAN';
         room = rooms.get(code);
         if (!room && !msg.room) {
-          room = { code: 'LAN', password: '', players: new Map(), createdAt: Date.now() };
+          room = { code: 'LAN', password: '', map: 'industrial', players: new Map(), createdAt: Date.now() };
           rooms.set('LAN', room);
         }
         if (!room) {
@@ -306,6 +314,7 @@ wss.on('connection', (ws) => {
         id,
         name,
         room: room.code,
+        map: room.map || 'industrial',
         players: publicPlayers(room),
         maxPlayers: MAX_ROOM_PLAYERS,
       });

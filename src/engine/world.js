@@ -1,6 +1,15 @@
 import * as THREE from 'three';
-import { mulberry32, rand, pick } from '../util.js';
+import { mulberry32, pick } from '../util.js';
 import { raycastAABB } from './collision.js';
+import { MAPS, buildMap } from './maps.js';
+
+export { MAPS };
+
+const TEX_CACHE = new Map();
+function cachedTex(key, make) {
+  if (!TEX_CACHE.has(key)) TEX_CACHE.set(key, make());
+  return TEX_CACHE.get(key);
+}
 
 function canvasTexture(size, draw, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
@@ -53,6 +62,77 @@ function concreteTexture() {
       ctx.stroke();
     }
   }, 6, 6);
+}
+
+function sandTexture() {
+  return canvasTexture(256, (ctx, s) => {
+    const rng = mulberry32(41);
+    ctx.fillStyle = '#b99a6b';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 7000; i++) {
+      const v = Math.floor(rng() * 40) - 20;
+      ctx.fillStyle = `rgba(${196 + v},${170 + v},${126 + v},0.22)`;
+      ctx.fillRect(rng() * s, rng() * s, 1 + rng() * 2, 1 + rng() * 2);
+    }
+    ctx.strokeStyle = 'rgba(120,96,64,0.22)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 14; i++) {
+      const y = rng() * s;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= s; x += 32) ctx.lineTo(x, y + Math.sin(x * 0.06 + i) * 6);
+      ctx.stroke();
+    }
+  }, 8, 8);
+}
+
+function asphaltTexture() {
+  return canvasTexture(256, (ctx, s) => {
+    const rng = mulberry32(63);
+    ctx.fillStyle = '#33373b';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 9000; i++) {
+      const v = Math.floor(rng() * 44) - 22;
+      ctx.fillStyle = `rgba(${96 + v},${100 + v},${104 + v},0.2)`;
+      ctx.fillRect(rng() * s, rng() * s, 1 + rng() * 1.6, 1 + rng() * 1.6);
+    }
+    ctx.strokeStyle = 'rgba(12,14,16,0.45)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 6; i++) {
+      let x = rng() * s;
+      let y = rng() * s;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let j = 0; j < 5; j++) {
+        x += (rng() - 0.5) * 46;
+        y += rng() * 34;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }, 7, 7);
+}
+
+function brickTexture() {
+  return canvasTexture(256, (ctx, s) => {
+    const rng = mulberry32(88);
+    ctx.fillStyle = '#5b4038';
+    ctx.fillRect(0, 0, s, s);
+    const bw = 64;
+    const bh = 32;
+    for (let row = 0; row < s / bh; row++) {
+      const offset = row % 2 ? bw / 2 : 0;
+      for (let col = -1; col < s / bw + 1; col++) {
+        const x = col * bw + offset;
+        const y = row * bh;
+        const v = Math.floor(rng() * 34) - 17;
+        ctx.fillStyle = `rgb(${118 + v},${82 + v},${68 + v})`;
+        ctx.fillRect(x + 1.5, y + 1.5, bw - 3, bh - 3);
+      }
+    }
+    ctx.fillStyle = 'rgba(20,14,12,0.28)';
+    for (let i = 0; i < 260; i++) ctx.fillRect(rng() * s, rng() * s, 1 + rng() * 3, 1 + rng() * 2);
+  }, 5, 3);
 }
 
 function metalTexture(base = '#565c60') {
@@ -131,42 +211,111 @@ function hazardTexture() {
   }, 2, 1);
 }
 
+function makeMaterials(mapId) {
+  const texConcrete = cachedTex('concrete', concreteTexture);
+  const texMetal = cachedTex('metal', () => metalTexture('#4d5458'));
+  const texWood = cachedTex('wood', woodTexture);
+  const texHazard = cachedTex('hazard', hazardTexture);
+  const texContainerA = cachedTex('containerA', () => containerTexture('#7a3226'));
+  const texContainerB = cachedTex('containerB', () => containerTexture('#2d4a63'));
+  const texContainerC = cachedTex('containerC', () => containerTexture('#3d5238'));
+
+  const common = {
+    metal: new THREE.MeshStandardMaterial({ map: texMetal, roughness: 0.45, metalness: 0.75, color: 0xb8c0c6 }),
+    crate: new THREE.MeshStandardMaterial({ map: texWood, roughness: 0.85, metalness: 0.05 }),
+    hazard: new THREE.MeshStandardMaterial({ map: texHazard, roughness: 0.7, metalness: 0.25 }),
+    containerA: new THREE.MeshStandardMaterial({ map: texContainerA, roughness: 0.6, metalness: 0.55 }),
+    containerB: new THREE.MeshStandardMaterial({ map: texContainerB, roughness: 0.6, metalness: 0.55 }),
+    containerC: new THREE.MeshStandardMaterial({ map: texContainerC, roughness: 0.6, metalness: 0.55 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x2b3a48, roughness: 0.18, metalness: 0.85 }),
+  };
+
+  if (mapId === 'desert') {
+    const sandstone = new THREE.MeshStandardMaterial({
+      map: texConcrete,
+      roughness: 0.96,
+      metalness: 0.03,
+      color: 0xd8b98a,
+    });
+    return {
+      ...common,
+      concrete: sandstone,
+      sandstone,
+      sand: new THREE.MeshStandardMaterial({
+        map: cachedTex('sand', sandTexture),
+        roughness: 1,
+        metalness: 0,
+      }),
+      sandbag: new THREE.MeshStandardMaterial({
+        map: cachedTex('sand', sandTexture),
+        color: 0xbfa471,
+        roughness: 1,
+        metalness: 0,
+      }),
+      concreteDark: new THREE.MeshStandardMaterial({ map: texConcrete, roughness: 0.9, metalness: 0.08, color: 0x9a9488 }),
+    };
+  }
+
+  if (mapId === 'urban') {
+    const concrete = new THREE.MeshStandardMaterial({
+      map: texConcrete,
+      roughness: 0.9,
+      metalness: 0.08,
+      color: 0x9aa0a8,
+    });
+    return {
+      ...common,
+      concrete,
+      concreteDark: new THREE.MeshStandardMaterial({ map: texConcrete, roughness: 0.88, metalness: 0.1, color: 0x6d747c }),
+      asphalt: new THREE.MeshStandardMaterial({
+        map: cachedTex('asphalt', asphaltTexture),
+        roughness: 0.94,
+        metalness: 0.04,
+      }),
+      brick: new THREE.MeshStandardMaterial({
+        map: cachedTex('brick', brickTexture),
+        roughness: 0.92,
+        metalness: 0.03,
+      }),
+    };
+  }
+
+  return {
+    ...common,
+    concrete: new THREE.MeshStandardMaterial({
+      map: texConcrete,
+      roughness: 0.92,
+      metalness: 0.08,
+      color: 0xb9bec4,
+    }),
+    concreteDark: new THREE.MeshStandardMaterial({ map: texConcrete, roughness: 0.9, metalness: 0.08, color: 0x8f959b }),
+  };
+}
+
 export class World {
-  constructor(scene) {
+  constructor(scene, mapId = 'industrial') {
     this.scene = scene;
+    this.mapId = MAPS[mapId] ? mapId : 'industrial';
+    this.meta = MAPS[this.mapId];
+    this.group = new THREE.Group();
+    this.group.name = `map:${this.mapId}`;
+    this.group.visible = false;
+    scene.add(this.group);
+
     this.colliders = [];
     this.boxMeshes = [];
     this.spawns = [];
     this.patrol = [];
     this.lights = [];
-    this.materials = {
-      concrete: new THREE.MeshStandardMaterial({
-        map: concreteTexture(),
-        roughness: 0.92,
-        metalness: 0.08,
-        color: 0xb9bec4,
-      }),
-      metal: new THREE.MeshStandardMaterial({
-        map: metalTexture('#4d5458'),
-        roughness: 0.45,
-        metalness: 0.75,
-        color: 0xb8c0c6,
-      }),
-      crate: new THREE.MeshStandardMaterial({
-        map: woodTexture(),
-        roughness: 0.85,
-        metalness: 0.05,
-      }),
-      hazard: new THREE.MeshStandardMaterial({
-        map: hazardTexture(),
-        roughness: 0.7,
-        metalness: 0.25,
-      }),
-      containerA: new THREE.MeshStandardMaterial({ map: containerTexture('#7a3226'), roughness: 0.6, metalness: 0.55 }),
-      containerB: new THREE.MeshStandardMaterial({ map: containerTexture('#2d4a63'), roughness: 0.6, metalness: 0.55 }),
-      containerC: new THREE.MeshStandardMaterial({ map: containerTexture('#3d5238'), roughness: 0.6, metalness: 0.55 }),
-    };
-    this.build();
+    this.materials = makeMaterials(this.mapId);
+
+    this.buildSky();
+    this.buildLights();
+    buildMap(this);
+  }
+
+  setVisible(visible) {
+    this.group.visible = visible;
   }
 
   addBox(x, y, z, w, h, d, materialKey = 'concrete', opts = {}) {
@@ -177,7 +326,7 @@ export class World {
     mesh.position.set(x, y + h / 2, z);
     mesh.castShadow = opts.castShadow !== false;
     mesh.receiveShadow = true;
-    this.scene.add(mesh);
+    this.group.add(mesh);
     this.boxMeshes.push(mesh);
     if (collide) {
       this.colliders.push({
@@ -206,7 +355,7 @@ export class World {
       g.add(ring);
     }
     g.position.set(x, 0, z);
-    this.scene.add(g);
+    this.group.add(g);
     this.colliders.push({
       min: new THREE.Vector3(x - 0.42, 0, z - 0.42),
       max: new THREE.Vector3(x + 0.42, 1.15, z + 0.42),
@@ -215,19 +364,119 @@ export class World {
   }
 
   addLightStrip(x, y, z, w, h, d, color = 0xff6a2b) {
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshBasicMaterial({ color }),
-    );
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color }));
     mesh.position.set(x, y, z);
-    this.scene.add(mesh);
+    this.group.add(mesh);
   }
 
-  build() {
-    const scene = this.scene;
-    scene.fog = new THREE.FogExp2(0x101820, 0.0072);
+  addPointLight(pos, color = 0xffa452, intensity = 30, dist = 20) {
+    const light = new THREE.PointLight(color, intensity, dist, 1.7);
+    light.position.set(pos[0], pos[1], pos[2]);
+    this.group.add(light);
+    this.lights.push(light);
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.15, 10, 8),
+      new THREE.MeshBasicMaterial({ color }),
+    );
+    bulb.position.set(pos[0], pos[1], pos[2]);
+    this.group.add(bulb);
+    return light;
+  }
 
-    // Bầu trời chạng vạng
+  /** Phòng kín 4 tường, chừa cửa ra vào và mái bằng có thể đứng lên. */
+  addRoom(x, z, w, d, h, opts = {}) {
+    const t = opts.thickness ?? 0.45;
+    const gap = opts.gap ?? 2.6;
+    const mat = opts.mat ?? 'concrete';
+    const doors = new Set(opts.doors || []);
+    const y = opts.y ?? 0;
+
+    const wall = (horizontal, edge, center, len) =>
+      this.addBox(
+        horizontal ? center : edge,
+        y,
+        horizontal ? edge : center,
+        horizontal ? len : t,
+        h,
+        horizontal ? t : len,
+        mat,
+        { surface: 'concrete' },
+      );
+
+    const span = (side, horizontal, edge, center, len) => {
+      if (!doors.has(side)) {
+        wall(horizontal, edge, center, len);
+        return;
+      }
+      const seg = (len - gap) / 2;
+      if (seg <= 0.1) return;
+      wall(horizontal, edge, center - gap / 2 - seg / 2, seg);
+      wall(horizontal, edge, center + gap / 2 + seg / 2, seg);
+    };
+
+    span('n', true, z - d / 2 + t / 2, x, w);
+    span('s', true, z + d / 2 - t / 2, x, w);
+    span('w', false, x - w / 2 + t / 2, z, d);
+    span('e', false, x + w / 2 - t / 2, z, d);
+    if (opts.roof !== false) {
+      this.addBox(x, y + h, z, w, 0.3, d, mat, { surface: 'concrete' });
+    }
+  }
+
+  /** Lan can thấp quanh mép mái; chừa khoảng trống ở phía có cầu thang. */
+  addRoofRailings(x, z, w, d, y, skip = null, mat = 'hazard') {
+    const t = 0.16;
+    const h = 0.85;
+    const gap = 2.4;
+    const side = (name, horizontal, edge, center, len) => {
+      const place = (c, l) =>
+        this.addBox(
+          horizontal ? c : edge,
+          y,
+          horizontal ? edge : c,
+          horizontal ? l : t,
+          h,
+          horizontal ? t : l,
+          mat,
+          { surface: 'metal' },
+        );
+      if (name !== skip) {
+        place(center, len);
+        return;
+      }
+      const seg = (len - gap) / 2;
+      if (seg <= 0.1) return;
+      place(center - gap / 2 - seg / 2, seg);
+      place(center + gap / 2 + seg / 2, seg);
+    };
+    side('n', true, z - d / 2 + t / 2, x, w);
+    side('s', true, z + d / 2 - t / 2, x, w);
+    side('w', false, x - w / 2 + t / 2, z, d);
+    side('e', false, x + w / 2 - t / 2, z, d);
+  }
+
+  /** Cầu thang bậc thang: (x,z) là tâm bậc thấp nhất, dir là hướng đi lên. */
+  addStairs(x, z, { steps = 9, stepH = 0.46, stepD = 0.9, width = 2, dir = 's', mat = 'metal' } = {}) {
+    const dirs = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+    const [ax, az] = dirs[dir] || dirs.s;
+    for (let i = 0; i < steps; i++) {
+      const h = (i + 1) * stepH;
+      const cx = x + ax * i * stepD;
+      const cz = z + az * i * stepD;
+      const bw = ax !== 0 ? stepD : width;
+      const bd = az !== 0 ? stepD : width;
+      this.addBox(cx, 0, cz, bw, h, bd, mat, { surface: 'metal' });
+    }
+  }
+
+  addContainer(x, y, z, materialKey) {
+    // Container 6.4 x 2.6 x 2.8
+    this.addBox(x, y, z, 6.4, 2.6, 2.8, materialKey, { surface: 'metal' });
+    this.addLightStrip(x, y + 2.45, z + 1.42, 5.8, 0.1, 0.04, 0x2b2f33);
+  }
+
+  buildSky() {
+    const { top, bottom } = this.meta.sky;
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(420, 32, 16),
       new THREE.ShaderMaterial({
@@ -235,8 +484,8 @@ export class World {
         depthWrite: false,
         fog: false,
         uniforms: {
-          top: { value: new THREE.Color(0x0a1826) },
-          bottom: { value: new THREE.Color(0x3a2316) },
+          top: { value: new THREE.Color(top) },
+          bottom: { value: new THREE.Color(bottom) },
         },
         vertexShader: `
           varying vec3 vWorld;
@@ -256,14 +505,16 @@ export class World {
           }`,
       }),
     );
-    scene.add(sky);
+    this.group.add(sky);
+  }
 
-    // Ánh sáng
-    const hemi = new THREE.HemisphereLight(0x7fa2c4, 0x2b1c12, 0.85);
-    scene.add(hemi);
+  buildLights() {
+    const meta = this.meta;
+    const hemi = new THREE.HemisphereLight(meta.hemi.sky, meta.hemi.ground, meta.hemi.intensity);
+    this.group.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffd2a1, 2.4);
-    sun.position.set(38, 52, -26);
+    const sun = new THREE.DirectionalLight(meta.sun.color, meta.sun.intensity);
+    sun.position.set(meta.sun.pos[0], meta.sun.pos[1], meta.sun.pos[2]);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -52;
@@ -274,190 +525,13 @@ export class World {
     sun.shadow.camera.far = 160;
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
-    scene.add(sun);
-    scene.add(sun.target);
+    this.group.add(sun);
+    this.group.add(sun.target);
     this.lights.push(sun);
 
-    const fill = new THREE.DirectionalLight(0x5d7fa8, 0.5);
-    fill.position.set(-30, 24, 30);
-    scene.add(fill);
-
-    // Mặt sàn
-    this.addBox(0, -1, 0, 92, 1, 92, 'concrete', { surface: 'concrete' });
-
-    // Tường ngoài
-    this.addBox(0, 0, -46, 92, 9, 2, 'concrete');
-    this.addBox(0, 0, 46, 92, 9, 2, 'concrete');
-    this.addBox(-46, 0, 0, 2, 9, 92, 'concrete');
-    this.addBox(46, 0, 0, 2, 9, 92, 'concrete');
-
-    // Dải đèn trang trí trên tường
-    for (let x = -36; x <= 36; x += 12) {
-      this.addLightStrip(x, 5.4, -44.85, 4.5, 0.14, 0.06, 0xff7a30);
-      this.addLightStrip(x, 5.4, 44.85, 4.5, 0.14, 0.06, 0xff7a30);
-    }
-    for (let z = -36; z <= 36; z += 12) {
-      this.addLightStrip(-44.85, 5.4, z, 0.06, 0.14, 4.5, 0x46b2ff);
-      this.addLightStrip(44.85, 5.4, z, 0.06, 0.14, 4.5, 0x46b2ff);
-    }
-
-    // Tháp trung tâm
-    this.buildCenterPlatform();
-
-    // Cầu thang/catwalk phía đông
-    this.buildCatwalk();
-
-    // Container & vật cản
-    this.addContainer(-27, 0, -8, 'containerA');
-    this.addContainer(-27, 2.6, -8, 'containerB');
-    this.addContainer(18, 0, -27, 'containerB');
-    this.addContainer(26, 0, 14, 'containerC');
-    this.addContainer(-11, 0, 33, 'containerA');
-    this.addContainer(-30, 0, 24, 'containerC');
-
-    // Tường che thấp
-    this.addBox(-15, 0, -20, 11, 3.2, 1.2, 'concrete');
-    this.addBox(13, 0, 19, 12, 3.2, 1.2, 'concrete');
-    this.addBox(-4, 0, 40, 12, 2.6, 1.2, 'concrete');
-    this.addBox(24, 0, -40, 12, 2.6, 1.2, 'concrete');
-    this.addBox(-38, 0, -4, 1.2, 2.8, 12, 'concrete');
-    this.addBox(38, 0, -18, 1.2, 2.8, 12, 'hazard');
-    this.addBox(38, 0, 34, 1.2, 2.8, 10, 'hazard');
-
-    // Rào chắn jersey
-    const barrierSpots = [
-      [8, 6, 0], [-9, -5, 1], [3, -14, 0], [20, 5, 1], [-20, 15, 0], [10, 30, 1], [-8, 24, 0],
-    ];
-    for (const [x, z, rot] of barrierSpots) {
-      this.addBox(x, 0, z, rot ? 1.1 : 3.4, 1.15, rot ? 3.4 : 1.1, 'hazard', { surface: 'metal' });
-    }
-
-    // Thùng gỗ (crate)
-    const crateClusters = [
-      [-6, 10], [7, -8], [-20, -28], [6, 26], [30, -10], [-34, 8], [14, 34], [26, 30],
-    ];
-    for (const [cx, cz] of crateClusters) {
-      const s = rand(1.5, 2.1);
-      this.addBox(cx, 0, cz, s, s, s, 'crate', { surface: 'wood' });
-      if (Math.random() < 0.7) {
-        const s2 = s * 0.8;
-        this.addBox(cx + s * 0.55, 0, cz + 0.2, s2, s2, s2, 'crate', { surface: 'wood' });
-      }
-      if (Math.random() < 0.5) {
-        const s3 = s * 0.75;
-        this.addBox(cx, s, cz, s3, s3, s3, 'crate', { surface: 'wood' });
-      }
-    }
-
-    // Thùng phuy
-    const barrels = [
-      [-3, -6], [9, 3], [-13, 18], [21, 21], [-24, -20], [33, 2], [-33, 30], [16, -18], [-18, 38],
-    ];
-    barrels.forEach(([x, z], i) => this.addBarrel(x, z, i % 2 ? 0x2f5d7a : 0xb5471f));
-
-    // Điểm hồi sinh
-    this.spawns = [
-      { pos: new THREE.Vector3(38, 0.1, 42), yaw: -Math.PI * 0.75 },
-      { pos: new THREE.Vector3(-38, 0.1, 38), yaw: Math.PI * 0.75 },
-      { pos: new THREE.Vector3(38, 0.1, -38), yaw: -Math.PI * 0.25 },
-      { pos: new THREE.Vector3(-38, 0.1, -38), yaw: Math.PI * 0.25 },
-      { pos: new THREE.Vector3(0, 0.1, 42.5), yaw: Math.PI },
-      { pos: new THREE.Vector3(0, 0.1, -40), yaw: 0 },
-      { pos: new THREE.Vector3(-40, 0.1, 0), yaw: Math.PI / 2 },
-      { pos: new THREE.Vector3(40, 0.1, 0), yaw: -Math.PI / 2 },
-      { pos: new THREE.Vector3(22, 0.1, 40), yaw: Math.PI * 0.8 },
-      { pos: new THREE.Vector3(-22, 0.1, -40), yaw: -Math.PI * 0.2 },
-    ];
-
-    // Điểm tuần tra cho bot
-    this.patrol = [
-      [18, 18], [-18, 18], [18, -18], [-18, -18],
-      [0, 22], [0, -24], [26, 0], [-26, 0],
-      [34, 34], [-34, 34], [34, -34], [-34, -34],
-      [12, 36], [-12, -34], [30, 26], [-30, -32],
-    ].map(([x, z]) => new THREE.Vector3(x, 0.1, z));
-
-    // Đèn điểm nhấn
-    const accentLights = [
-      { pos: [0, 6.5, 0], color: 0xff8a3c, intensity: 45, dist: 26 },
-      { pos: [33, 7.5, -8], color: 0x4db2ff, intensity: 30, dist: 22 },
-      { pos: [-25, 6.5, 18], color: 0xff6b2b, intensity: 28, dist: 20 },
-    ];
-    for (const l of accentLights) {
-      const pl = new THREE.PointLight(l.color, l.intensity, l.dist, 1.6);
-      pl.position.set(...l.pos);
-      scene.add(pl);
-      const bulb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 10, 8),
-        new THREE.MeshBasicMaterial({ color: l.color }),
-      );
-      bulb.position.set(...l.pos);
-      scene.add(bulb);
-    }
-  }
-
-  buildCenterPlatform() {
-    // Bệ trung tâm cao 3.5m với 4 trụ đỡ
-    for (const [px, pz] of [[-5.5, -5.5], [5.5, -5.5], [-5.5, 5.5], [5.5, 5.5]]) {
-      this.addBox(px, 0, pz, 1, 3.3, 1, 'metal', { surface: 'metal' });
-    }
-    this.addBox(0, 3.1, 0, 14, 0.4, 14, 'metal', { surface: 'metal' });
-
-    // Lan can có chừa lối lên ở phía nam và phía tây
-    this.addBox(-4.5, 3.5, -6.9, 5, 1, 0.16, 'hazard');
-    this.addBox(4.5, 3.5, -6.9, 5, 1, 0.16, 'hazard');
-    this.addBox(6.9, 3.5, 0, 0.16, 1, 13.6, 'hazard');
-    this.addBox(-6.9, 3.5, -4.5, 0.16, 1, 4.8, 'hazard');
-    this.addBox(-6.9, 3.5, 4.5, 0.16, 1, 4.8, 'hazard');
-
-    // Cầu thang phía nam
-    for (let i = 0; i < 7; i++) {
-      const h = (i + 1) * 0.5;
-      const z = 12.5 - i * 0.86;
-      this.addBox(0, 0, z, 3.4, h, 0.9, 'metal', { surface: 'metal' });
-    }
-    // Cầu thang phía tây
-    for (let i = 0; i < 7; i++) {
-      const h = (i + 1) * 0.5;
-      const x = -12.5 + i * 0.86;
-      this.addBox(x, 0, 0, 0.9, h, 3.4, 'metal', { surface: 'metal' });
-    }
-
-    // Vật tư trên bệ
-    this.addBox(2.5, 3.5, -2.5, 1.6, 1.6, 1.6, 'crate', { surface: 'wood' });
-    this.addBox(-3, 3.5, 2.6, 1.4, 1.4, 1.4, 'crate', { surface: 'wood' });
-  }
-
-  buildCatwalk() {
-    // Sàn catwalk phía đông
-    this.addBox(32, 4.3, 0, 3.6, 0.4, 52, 'metal', { surface: 'metal' });
-    for (const z of [-20, 0, 20]) {
-      this.addBox(32, 0, z, 0.8, 4.3, 0.8, 'metal', { surface: 'metal' });
-    }
-    // Lan can ngoài
-    this.addBox(33.7, 4.7, 0, 0.14, 1.1, 52, 'hazard', { surface: 'metal' });
-    // Lan can trong, chừa lối xuống ở z ~ 26
-    this.addBox(30.3, 4.7, 3, 0.14, 1.1, 46, 'hazard', { surface: 'metal' });
-
-    // Cầu thang phía bắc đi xuống
-    for (let i = 0; i < 9; i++) {
-      const h = (i + 1) * 0.52;
-      const z = 34.5 - i * 1.0;
-      this.addBox(32, 0, z, 3.4, h, 1.0, 'metal', { surface: 'metal' });
-    }
-    // Lối lên thứ hai ở giữa
-    for (let i = 0; i < 9; i++) {
-      const h = (i + 1) * 0.52;
-      const x = 22.5 + i * 1.0;
-      this.addBox(x, 0, 24, 1.0, h, 3.4, 'metal', { surface: 'metal' });
-    }
-    this.addBox(20, 0, 24, 1.4, 1.4, 1.4, 'crate', { surface: 'wood' });
-  }
-
-  addContainer(x, y, z, materialKey) {
-    // Container 6.4 x 2.6 x 2.8
-    this.addBox(x, y, z, 6.4, 2.6, 2.8, materialKey, { surface: 'metal' });
-    this.addLightStrip(x, y + 2.45, z + 1.42, 5.8, 0.1, 0.04, 0x2b2f33);
+    const fill = new THREE.DirectionalLight(meta.fill.color, meta.fill.intensity);
+    fill.position.set(meta.fill.pos[0], meta.fill.pos[1], meta.fill.pos[2]);
+    this.group.add(fill);
   }
 
   raycast(origin, dir, maxDist) {

@@ -9,7 +9,7 @@ const HUD_HTML = `
   <div class="hitmarker" id="hitmarker"></div>
 
   <div class="hud-topleft">
-    <div class="objective">DEATHMATCH<span class="timer" id="hud-timer">00:00</span></div>
+    <div class="objective"><span id="hud-objective">DEATHMATCH</span><span class="timer" id="hud-timer">00:00</span></div>
   </div>
   <div class="hud-topright">
     <div class="score-badge">HẠ GỤC <b id="hud-kills">0</b> &nbsp;·&nbsp; CHẾT <b id="hud-deaths">0</b></div>
@@ -72,6 +72,7 @@ export class HUD {
     this.killsEl = container.querySelector('#hud-kills');
     this.deathsEl = container.querySelector('#hud-deaths');
     this.modeEl = container.querySelector('#hud-mode');
+    this.objectiveEl = container.querySelector('#hud-objective');
     this.timerEl = container.querySelector('#hud-timer');
     this.killfeedEl = container.querySelector('#killfeed');
     this.vignette = container.querySelector('#damage-vignette');
@@ -128,6 +129,10 @@ export class HUD {
 
   setMode(text) {
     this.modeEl.textContent = text;
+  }
+
+  setObjective(text) {
+    if (this.objectiveEl) this.objectiveEl.textContent = text;
   }
 
   setTimer(seconds) {

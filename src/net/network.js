@@ -59,6 +59,7 @@ export class NetworkClient {
           name,
           room: options.room || undefined,
           password: options.password || undefined,
+          map: options.create ? options.map || undefined : undefined,
         });
       };
 

@@ -45,6 +45,11 @@ export class Player {
     this.lastHitAt = 0;
     this.shakeEnabled = true;
     this.sprinting = false;
+    this.sliding = false;
+    this.slideTimer = 0;
+    this.slideCooldown = 0;
+    this.slideDirX = 0;
+    this.slideDirZ = 0;
 
     this._fwd = new THREE.Vector3();
   }
@@ -62,6 +67,9 @@ export class Player {
     this.bobPhase = 0;
     this.stepPhase = 0;
     this.crouchT = 0;
+    this.sliding = false;
+    this.slideTimer = 0;
+    this.slideCooldown = 0;
     this.updateCamera(0.016);
   }
 
@@ -98,15 +106,48 @@ export class Player {
     wishZ = -moveX * sin + moveZ * cos;
     this.strafeInput = damp(this.strafeInput, moveX, 8, dt);
 
-    const crouch = input.isDown('ControlLeft') || input.isDown('ControlRight') || input.isDown('KeyC');
-    this.sprinting =
-      (input.isDown('ShiftLeft') || input.isDown('ShiftRight')) &&
-      !crouch &&
-      this.adsProgress < 0.4 &&
-      (moveX !== 0 || moveZ !== 0);
+    const crouchDown = input.isDown('ControlLeft') || input.isDown('ControlRight') || input.isDown('KeyC');
+    const crouchPressed =
+      input.consumePress('ControlLeft') || input.consumePress('ControlRight') || input.consumePress('KeyC');
+    const sprintKey = input.isDown('ShiftLeft') || input.isDown('ShiftRight');
+
+    // Trượt: nhấn ngồi khi đang chạy nước rút
+    this.slideCooldown = Math.max(0, this.slideCooldown - dt);
+    if (crouchPressed && this.sprinting && sprintKey && fwd.onGround && this.slideCooldown <= 0 && !this.sliding) {
+      this.sliding = true;
+      this.slideTimer = 0.65;
+      const sp = Math.hypot(fwd.vel.x, fwd.vel.z);
+      if (sp > 1.2) {
+        this.slideDirX = fwd.vel.x / sp;
+        this.slideDirZ = fwd.vel.z / sp;
+      } else {
+        this.slideDirX = -Math.sin(this.yaw);
+        this.slideDirZ = -Math.cos(this.yaw);
+      }
+    }
+    if (this.sliding) {
+      this.slideTimer -= dt;
+      if (this.slideTimer <= 0 || !fwd.onGround || this.adsProgress > 0.5) {
+        this.sliding = false;
+        this.slideCooldown = 0.75;
+      }
+    }
+
+    const crouch = this.sliding || crouchDown;
+    this.sprinting = sprintKey && !crouch && this.adsProgress < 0.4 && (moveX !== 0 || moveZ !== 0);
 
     const jump = input.consumePress('Space') && fwd.onGround;
-    const speedMul = 1 - 0.42 * this.adsProgress;
+    if (jump && this.sliding) {
+      this.sliding = false;
+      this.slideCooldown = 0.5;
+    }
+    if (this.sliding) {
+      wishX = this.slideDirX;
+      wishZ = this.slideDirZ;
+      this.strafeInput = 0;
+    }
+    const slideBoost = this.sliding ? 1 + 2.3 * Math.min(1, this.slideTimer / 0.65) : 1;
+    const speedMul = (1 - 0.42 * this.adsProgress) * slideBoost;
 
     const wasMoving = fwd.speed > 1.2;
     const wasGrounded = fwd.onGround;

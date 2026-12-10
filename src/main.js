@@ -1,11 +1,24 @@
 import './styles.css';
 import { AudioEngine } from './engine/audio.js';
 import { Game } from './engine/game.js';
+import { MODES, MODE_IDS } from './engine/modes.js';
+import { MAPS, MAP_IDS } from './engine/maps.js';
+import { WEAPONS, WEAPON_BY_ID } from './engine/weapons.js';
 import { dataService } from './supabase.js';
 import { sanitizeName } from './util.js';
 
 const SETTINGS_KEY = 'wa_settings';
-const DEFAULTS = { name: 'Người chơi', sensitivity: 1, volume: 0.7, shake: true, difficulty: 'normal' };
+const DEFAULTS = {
+  name: 'Người chơi',
+  sensitivity: 1,
+  volume: 0.7,
+  music: 0.3,
+  shake: true,
+  difficulty: 'normal',
+  map: 'industrial',
+  mode: 'practice',
+  weapon: 'rifle',
+};
 
 function loadSettings() {
   try {
@@ -35,6 +48,7 @@ app.appendChild(hudEl);
 
 const audio = new AudioEngine();
 audio.setVolume(settings.volume);
+audio.setMusicVolume(settings.music);
 
 let panelReturn = 'menu';
 
@@ -55,6 +69,7 @@ const game = new Game({
       showMenu();
       if (msg) setMenuStatus(msg);
     },
+    onMatchEnd: (stats) => showResults(stats),
   },
 });
 
@@ -98,6 +113,149 @@ function setMenuStatus(msg, isError = false) {
   el.classList.toggle('err', isError);
 }
 
+// ---------------------------------------------------------------- play setup
+
+function buildPlayUI() {
+  const modeWrap = $('#mode-cards');
+  modeWrap.innerHTML = '';
+  for (const id of MODE_IDS) {
+    const m = MODES[id];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pick-card';
+    btn.dataset.mode = id;
+    const tag = document.createElement('span');
+    tag.className = 'pick-tag';
+    tag.textContent = m.tag;
+    const name = document.createElement('b');
+    name.textContent = m.name;
+    const desc = document.createElement('p');
+    desc.textContent = m.desc;
+    btn.append(tag, name, desc);
+    modeWrap.appendChild(btn);
+  }
+
+  const mapWrap = $('#map-cards');
+  mapWrap.innerHTML = '';
+  for (const id of MAP_IDS) {
+    const m = MAPS[id];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pick-card';
+    btn.dataset.map = id;
+    btn.style.setProperty('--pick-accent', m.accent);
+    const tag = document.createElement('span');
+    tag.className = 'pick-tag';
+    tag.textContent = m.tag;
+    const name = document.createElement('b');
+    name.textContent = m.name;
+    const stats = document.createElement('p');
+    stats.className = 'map-stats';
+    stats.textContent = m.stats;
+    const desc = document.createElement('p');
+    desc.textContent = m.desc;
+    btn.append(tag, name, stats, desc);
+    mapWrap.appendChild(btn);
+  }
+
+  const picks = $('#weapon-picks');
+  picks.innerHTML = '';
+  for (const w of WEAPONS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'weapon-pick';
+    btn.dataset.weapon = w.id;
+    const short = document.createElement('b');
+    short.textContent = w.short;
+    const name = document.createElement('span');
+    name.textContent = w.name;
+    btn.append(short, name);
+    picks.appendChild(btn);
+  }
+
+  const sel = $('#lan-map');
+  sel.innerHTML = '';
+  for (const id of MAP_IDS) {
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = MAPS[id].name;
+    sel.appendChild(opt);
+  }
+}
+
+function syncPlayUI() {
+  if (!MODES[settings.mode]) settings.mode = 'practice';
+  if (!MAPS[settings.map]) settings.map = 'industrial';
+  if (!WEAPON_BY_ID[settings.weapon]) settings.weapon = 'rifle';
+
+  $$('#mode-cards [data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === settings.mode));
+  $$('#map-cards [data-map]').forEach((b) => b.classList.toggle('active', b.dataset.map === settings.map));
+  $$('#weapon-picks [data-weapon]').forEach((b) => b.classList.toggle('active', b.dataset.weapon === settings.weapon));
+
+  const mode = MODES[settings.mode];
+  $('#weapon-note').textContent = mode.weaponFree ? '(tự do đổi súng trong trận)' : '(Gun Game tự lên cấp súng)';
+  const w = WEAPON_BY_ID[settings.weapon];
+  const pellets = w.pellets > 1 ? ` × ${w.pellets}` : '';
+  $('#weapon-info').innerHTML =
+    `<span>Sát thương <b>${w.damage}${pellets}</b></span>` +
+    `<span>Nhịp bắn <b>${w.rpm}</b>/phút</span>` +
+    `<span>Băng đạn <b>${w.magSize}</b></span>` +
+    `<span>Nạp <b>${Number(w.reloadTime).toFixed(1)}s</b></span>` +
+    `<span>Headshot <b>×${w.headshotMult ?? 2}</b></span>`;
+  if ($('#lan-map').value !== settings.map) $('#lan-map').value = settings.map;
+  syncDifficultyUI();
+}
+
+function openPlay() {
+  syncSettingsUI();
+  syncPlayUI();
+  openPanel('play-panel');
+}
+
+// ---------------------------------------------------------------- loading / results
+
+function showLoading(title, sub) {
+  $('#loading-title').textContent = title;
+  $('#loading-sub').textContent = sub;
+  $('#loading').classList.add('active');
+}
+
+function hideLoading() {
+  $('#loading').classList.remove('active');
+}
+
+function formatClock(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function showResults(stats) {
+  hideAllScreens();
+  hideLoading();
+  audio.stopAmbient();
+  const win = Boolean(stats.win);
+  const title = $('#res-title');
+  title.textContent = win ? 'CHIẾN THẮNG' : 'THẤT BẠI';
+  title.classList.toggle('win', win);
+  $('#res-outcome').textContent = stats.reason === 'time' ? 'HẾT GIỜ' : 'KẾT THÚC TRẬN';
+  $('#res-summary').textContent =
+    `${stats.modeName} · ${stats.mapName} · Hạng ${stats.placement}/${stats.board.length}`;
+  $('#res-kills').textContent = String(stats.kills);
+  $('#res-deaths').textContent = String(stats.deaths);
+  $('#res-kd').textContent = (stats.kills / Math.max(1, stats.deaths)).toFixed(2);
+  $('#res-time').textContent = formatClock(stats.durationSec);
+  const body = $('#res-board');
+  body.innerHTML = '';
+  stats.board.forEach((e, i) => {
+    const tr = document.createElement('tr');
+    if (e.isSelf) tr.className = 'me';
+    tr.innerHTML = `<td>${i + 1}</td><td></td><td>${e.kills}</td><td>${e.deaths}</td><td>${(e.kills / Math.max(1, e.deaths)).toFixed(2)}</td>`;
+    tr.children[1].textContent = e.name;
+    body.appendChild(tr);
+  });
+  $('#results').classList.add('active');
+}
+
 // ---------------------------------------------------------------- settings UI
 
 function syncSettingsUI() {
@@ -105,10 +263,13 @@ function syncSettingsUI() {
   $('#lan-name').value = settings.name;
   $('#settings-sens').value = settings.sensitivity;
   $('#settings-vol').value = Math.round(settings.volume * 100);
+  $('#settings-music').value = Math.round((settings.music ?? 0.3) * 100);
   $('#settings-shake').checked = settings.shake;
   $('#sens-out').textContent = Number(settings.sensitivity).toFixed(2);
   $('#vol-out').textContent = Math.round(settings.volume * 100);
+  $('#music-out').textContent = Math.round((settings.music ?? 0.3) * 100);
   audio.setVolume(settings.volume);
+  audio.setMusicVolume(settings.music ?? 0.3);
   syncDifficultyUI();
   if (game && game.player) {
     game.player.sensitivity = settings.sensitivity;
@@ -158,6 +319,13 @@ $('#settings-vol').addEventListener('input', (e) => {
 $('#settings-shake').addEventListener('change', (e) => {
   settings.shake = e.target.checked;
   if (game.player) game.player.shakeEnabled = settings.shake;
+  persistSettings();
+});
+
+$('#settings-music').addEventListener('input', (e) => {
+  settings.music = Number(e.target.value) / 100;
+  $('#music-out').textContent = Math.round(settings.music * 100);
+  audio.setMusicVolume(settings.music);
   persistSettings();
 });
 
@@ -268,9 +436,19 @@ async function enterOnline({ create, room, password }) {
   if (btn) btn.disabled = true;
   setLanStatus(create ? 'Đang tạo phòng…' : `Đang vào phòng ${room}…`);
   try {
-    const welcome = await game.startOnline(name, address, { create, room, password });
+    const welcome = await game.startOnline(name, address, {
+      create,
+      room,
+      password,
+      map: $('#lan-map').value || settings.map,
+    });
     settings.name = name;
     persistSettings();
+    if (create) {
+      settings.map = $('#lan-map').value || settings.map;
+      persistSettings();
+    }
+    audio.startAmbient();
     hideAllScreens();
     setMenuStatus('');
     const code = welcome.room || room;
@@ -293,12 +471,30 @@ async function enterOnline({ create, room, password }) {
 
 // ---------------------------------------------------------------- actions
 
-async function startSolo() {
+function startMatch() {
   audio.ensure();
+  if (!MODES[settings.mode]) settings.mode = 'practice';
+  if (!MAPS[settings.map]) settings.map = 'industrial';
+  if (!WEAPON_BY_ID[settings.weapon]) settings.weapon = 'rifle';
+  const btn = $('[data-action="start-match"]');
+  if (btn) btn.disabled = true;
   hideAllScreens();
-  const name = sanitizeName(settings.name, 'Người chơi');
+  showLoading('ĐANG TRIỂN KHAI', `${MAPS[settings.map].name} · ${MODES[settings.mode].name}`);
   setMenuStatus('');
-  game.startSolo(name, settings.difficulty);
+  setTimeout(() => {
+    try {
+      game.startSolo(sanitizeName(settings.name, 'Người chơi'), {
+        mode: settings.mode,
+        map: settings.map,
+        weapon: settings.weapon,
+        difficulty: settings.difficulty,
+      });
+      audio.startAmbient();
+    } finally {
+      hideLoading();
+      if (btn) btn.disabled = false;
+    }
+  }, 240);
 }
 
 async function saveSupabase() {
@@ -331,15 +527,47 @@ document.addEventListener('click', (e) => {
     syncDifficultyUI();
     return;
   }
+  const modeBtn = e.target.closest('[data-mode]');
+  if (modeBtn) {
+    settings.mode = modeBtn.dataset.mode;
+    persistSettings();
+    syncPlayUI();
+    return;
+  }
+  const mapBtn = e.target.closest('[data-map]');
+  if (mapBtn) {
+    settings.map = mapBtn.dataset.map;
+    persistSettings();
+    syncPlayUI();
+    return;
+  }
+  const weaponBtn = e.target.closest('[data-weapon]');
+  if (weaponBtn) {
+    settings.weapon = weaponBtn.dataset.weapon;
+    persistSettings();
+    syncPlayUI();
+    return;
+  }
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
   switch (action) {
     case 'play':
-      startSolo();
+    case 'open-play':
+      openPlay();
+      break;
+    case 'start-match':
+    case 'rematch':
+      startMatch();
+      break;
+    case 'results-menu':
+      hideAllScreens();
+      showMenu();
+      game.quitToMenu();
       break;
     case 'lan':
       syncSettingsUI();
+      syncPlayUI();
       openPanel('lan-panel');
       setLanStatus('');
       break;
@@ -376,6 +604,7 @@ document.addEventListener('click', (e) => {
     case 'quit':
       hideAllScreens();
       showMenu();
+      audio.stopAmbient();
       game.quitToMenu();
       break;
     default:
@@ -394,12 +623,14 @@ $$('.menu-links a').forEach((a) => {
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-  if ($('#menu').classList.contains('active')) {
+  if ($('#menu').classList.contains('active') || $('#play-panel').classList.contains('active')) {
     e.preventDefault();
-    startSolo();
+    startMatch();
   }
 });
 
+buildPlayUI();
+syncPlayUI();
 syncSettingsUI();
 setMenuStatus('');
 

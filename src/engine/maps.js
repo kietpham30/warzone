@@ -1,0 +1,415 @@
+import * as THREE from 'three';
+import { rand } from '../util.js';
+
+/**
+ * Thông tin hiển thị + không khí từng bản đồ.
+ * Toàn bộ map nằm trong sân 92x92 với tường ngoài, spawn cách xa nhau và
+ * điểm tuần tra rải khắp các tuyến chính để bot không dồn một chỗ.
+ */
+export const MAPS = {
+  industrial: {
+    id: 'industrial',
+    name: 'TỔ HỢP CÔNG NGHIỆP',
+    tag: 'Industrial Complex',
+    desc: 'Kho hàng, container và giàn thép. Giao tranh tầm trung, nhiều vật che và lối vòng.',
+    fog: { color: 0x101820, density: 0.0072 },
+    sky: { top: 0x0a1826, bottom: 0x3a2316 },
+    sun: { color: 0xffd2a1, intensity: 2.4, pos: [38, 52, -26] },
+    hemi: { sky: 0x7fa2c4, ground: 0x2b1c12, intensity: 0.85 },
+    fill: { color: 0x5d7fa8, intensity: 0.5, pos: [-30, 24, 30] },
+    dust: 0x9fb4c4,
+    accent: '#ff8a3c',
+    stats: 'Tầm trung · Container · Giàn thép',
+  },
+  desert: {
+    id: 'desert',
+    name: 'CĂN CỨ SA MẠC',
+    tag: 'Desert Military Base',
+    desc: 'Doanh trại, tháp canh và sân rộng. Giao tranh tầm xa, ít vật che — cẩn thận bị tỉa.',
+    fog: { color: 0xd8bb8c, density: 0.0042 },
+    sky: { top: 0x5186b6, bottom: 0xf0c27e },
+    sun: { color: 0xffe3b3, intensity: 2.9, pos: [34, 46, 20] },
+    hemi: { sky: 0xc0d9ee, ground: 0x8a6b42, intensity: 0.9 },
+    fill: { color: 0x8faccc, intensity: 0.35, pos: [-28, 20, -24] },
+    dust: 0xd9c8a5,
+    accent: '#ffcf6b',
+    stats: 'Tầm xa · Tháp canh · Sân mở',
+  },
+  urban: {
+    id: 'urban',
+    name: 'CHIẾN KHU ĐÔ THỊ',
+    tag: 'Urban Warzone',
+    desc: 'Phố, hẻm và nhà có mái. Nhiều lối vòng, nhà 2 tầng có cầu thang lên mái để bắn tỉa.',
+    fog: { color: 0x151d26, density: 0.0078 },
+    sky: { top: 0x152238, bottom: 0x3a2a2c },
+    sun: { color: 0xc4d6ee, intensity: 1.9, pos: [-26, 40, 24] },
+    hemi: { sky: 0x6286b0, ground: 0x1c1614, intensity: 0.7 },
+    fill: { color: 0x8a6a4c, intensity: 0.4, pos: [30, 18, -30] },
+    dust: 0xa8b4c0,
+    accent: '#7fb4ff',
+    stats: 'Đô thị · Mái nhà · Hẻm hẹp',
+  },
+};
+
+export const MAP_IDS = ['industrial', 'desert', 'urban'];
+
+const V = (x, z, yaw = 0) => ({ pos: new THREE.Vector3(x, 0.1, z), yaw });
+
+export function buildMap(world) {
+  if (world.mapId === 'desert') buildDesert(world);
+  else if (world.mapId === 'urban') buildUrban(world);
+  else buildIndustrial(world);
+}
+
+// ---------------------------------------------------------------- industrial
+
+function buildIndustrial(world) {
+  // Mặt sàn
+  world.addBox(0, -1, 0, 92, 1, 92, 'concrete', { surface: 'concrete' });
+
+  // Tường ngoài
+  world.addBox(0, 0, -46, 92, 9, 2, 'concrete');
+  world.addBox(0, 0, 46, 92, 9, 2, 'concrete');
+  world.addBox(-46, 0, 0, 2, 9, 92, 'concrete');
+  world.addBox(46, 0, 0, 2, 9, 92, 'concrete');
+
+  // Dải đèn trang trí trên tường
+  for (let x = -36; x <= 36; x += 12) {
+    world.addLightStrip(x, 5.4, -44.85, 4.5, 0.14, 0.06, 0xff7a30);
+    world.addLightStrip(x, 5.4, 44.85, 4.5, 0.14, 0.06, 0xff7a30);
+  }
+  for (let z = -36; z <= 36; z += 12) {
+    world.addLightStrip(-44.85, 5.4, z, 0.06, 0.14, 4.5, 0x46b2ff);
+    world.addLightStrip(44.85, 5.4, z, 0.06, 0.14, 4.5, 0x46b2ff);
+  }
+
+  centerPlatform(world);
+  catwalk(world);
+
+  // Container & vật cản
+  world.addContainer(-27, 0, -8, 'containerA');
+  world.addContainer(-27, 2.6, -8, 'containerB');
+  world.addContainer(18, 0, -27, 'containerB');
+  world.addContainer(26, 0, 14, 'containerC');
+  world.addContainer(-11, 0, 33, 'containerA');
+  world.addContainer(-30, 0, 24, 'containerC');
+
+  // Tường che thấp
+  world.addBox(-15, 0, -20, 11, 3.2, 1.2, 'concrete');
+  world.addBox(13, 0, 19, 12, 3.2, 1.2, 'concrete');
+  world.addBox(-4, 0, 40, 12, 2.6, 1.2, 'concrete');
+  world.addBox(24, 0, -40, 12, 2.6, 1.2, 'concrete');
+  world.addBox(-38, 0, -4, 1.2, 2.8, 12, 'concrete');
+  world.addBox(38, 0, -18, 1.2, 2.8, 12, 'hazard');
+  world.addBox(38, 0, 34, 1.2, 2.8, 10, 'hazard');
+
+  // Rào chắn jersey
+  const barrierSpots = [
+    [8, 6, 0], [-9, -5, 1], [3, -14, 0], [20, 5, 1], [-20, 15, 0], [10, 30, 1], [-8, 24, 0],
+  ];
+  for (const [x, z, rot] of barrierSpots) {
+    world.addBox(x, 0, z, rot ? 1.1 : 3.4, 1.15, rot ? 3.4 : 1.1, 'hazard', { surface: 'metal' });
+  }
+
+  // Thùng gỗ
+  const crateClusters = [
+    [-6, 10], [7, -8], [-20, -28], [6, 26], [30, -10], [-34, 8], [14, 34], [26, 30],
+  ];
+  for (const [cx, cz] of crateClusters) {
+    const s = rand(1.5, 2.1);
+    world.addBox(cx, 0, cz, s, s, s, 'crate', { surface: 'wood' });
+    if (Math.random() < 0.7) {
+      const s2 = s * 0.8;
+      world.addBox(cx + s * 0.55, 0, cz + 0.2, s2, s2, s2, 'crate', { surface: 'wood' });
+    }
+    if (Math.random() < 0.5) {
+      const s3 = s * 0.75;
+      world.addBox(cx, s, cz, s3, s3, s3, 'crate', { surface: 'wood' });
+    }
+  }
+
+  // Thùng phuy
+  const barrels = [
+    [-3, -6], [9, 3], [-13, 18], [21, 21], [-24, -20], [33, 2], [-33, 30], [16, -18], [-18, 38],
+  ];
+  barrels.forEach(([x, z], i) => world.addBarrel(x, z, i % 2 ? 0x2f5d7a : 0xb5471f));
+
+  world.spawns = [
+    V(38, 42, -Math.PI * 0.75),
+    V(-38, 38, Math.PI * 0.75),
+    V(38, -38, -Math.PI * 0.25),
+    V(-38, -38, Math.PI * 0.25),
+    V(0, 42.5, Math.PI),
+    V(0, -40, 0),
+    V(-40, 0, Math.PI / 2),
+    V(40, 0, -Math.PI / 2),
+    V(22, 40, Math.PI * 0.8),
+    V(-22, -40, -Math.PI * 0.2),
+  ];
+
+  world.patrol = [
+    [18, 18], [-18, 18], [18, -18], [-18, -18],
+    [0, 22], [0, -24], [26, 0], [-26, 0],
+    [34, 34], [-34, 34], [34, -34], [-34, -34],
+    [12, 36], [-12, -34], [30, 26], [-30, -32],
+  ].map(([x, z]) => new THREE.Vector3(x, 0.1, z));
+
+  world.addPointLight([0, 6.5, 0], 0xff8a3c, 45, 26);
+  world.addPointLight([33, 7.5, -8], 0x4db2ff, 30, 22);
+  world.addPointLight([-25, 6.5, 18], 0xff6b2b, 28, 20);
+}
+
+function centerPlatform(world) {
+  for (const [px, pz] of [[-5.5, -5.5], [5.5, -5.5], [-5.5, 5.5], [5.5, 5.5]]) {
+    world.addBox(px, 0, pz, 1, 3.3, 1, 'metal', { surface: 'metal' });
+  }
+  world.addBox(0, 3.1, 0, 14, 0.4, 14, 'metal', { surface: 'metal' });
+
+  world.addBox(-4.5, 3.5, -6.9, 5, 1, 0.16, 'hazard');
+  world.addBox(4.5, 3.5, -6.9, 5, 1, 0.16, 'hazard');
+  world.addBox(6.9, 3.5, 0, 0.16, 1, 13.6, 'hazard');
+  world.addBox(-6.9, 3.5, -4.5, 0.16, 1, 4.8, 'hazard');
+  world.addBox(-6.9, 3.5, 4.5, 0.16, 1, 4.8, 'hazard');
+
+  for (let i = 0; i < 7; i++) {
+    const h = (i + 1) * 0.5;
+    world.addBox(0, 0, 12.5 - i * 0.86, 3.4, h, 0.9, 'metal', { surface: 'metal' });
+  }
+  for (let i = 0; i < 7; i++) {
+    const h = (i + 1) * 0.5;
+    world.addBox(-12.5 + i * 0.86, 0, 0, 0.9, h, 3.4, 'metal', { surface: 'metal' });
+  }
+
+  world.addBox(2.5, 3.5, -2.5, 1.6, 1.6, 1.6, 'crate', { surface: 'wood' });
+  world.addBox(-3, 3.5, 2.6, 1.4, 1.4, 1.4, 'crate', { surface: 'wood' });
+}
+
+function catwalk(world) {
+  world.addBox(32, 4.3, 0, 3.6, 0.4, 52, 'metal', { surface: 'metal' });
+  for (const z of [-20, 0, 20]) {
+    world.addBox(32, 0, z, 0.8, 4.3, 0.8, 'metal', { surface: 'metal' });
+  }
+  world.addBox(33.7, 4.7, 0, 0.14, 1.1, 52, 'hazard', { surface: 'metal' });
+  world.addBox(30.3, 4.7, 3, 0.14, 1.1, 46, 'hazard', { surface: 'metal' });
+
+  for (let i = 0; i < 9; i++) {
+    const h = (i + 1) * 0.52;
+    world.addBox(32, 0, 34.5 - i * 1.0, 3.4, h, 1.0, 'metal', { surface: 'metal' });
+  }
+  for (let i = 0; i < 9; i++) {
+    const h = (i + 1) * 0.52;
+    world.addBox(22.5 + i * 1.0, 0, 24, 1.0, h, 3.4, 'metal', { surface: 'metal' });
+  }
+  world.addBox(20, 0, 24, 1.4, 1.4, 1.4, 'crate', { surface: 'wood' });
+}
+
+// ---------------------------------------------------------------- desert
+
+function buildDesert(world) {
+  // Cát
+  world.addBox(0, -1, 0, 92, 1, 92, 'sand', { surface: 'concrete' });
+
+  // Tường bao căn cứ
+  world.addBox(0, 0, -46, 92, 6, 2, 'sandstone');
+  world.addBox(0, 0, 46, 92, 6, 2, 'sandstone');
+  world.addBox(-46, 0, 0, 2, 6, 92, 'sandstone');
+  world.addBox(46, 0, 0, 2, 6, 92, 'sandstone');
+  for (let x = -36; x <= 36; x += 18) {
+    world.addLightStrip(x, 4.2, -44.85, 4.0, 0.12, 0.06, 0xffb347);
+    world.addLightStrip(x, 4.2, 44.85, 4.0, 0.12, 0.06, 0xffb347);
+  }
+  for (let z = -36; z <= 36; z += 18) {
+    world.addLightStrip(-44.85, 4.2, z, 0.06, 0.12, 4.0, 0x8fd0ff);
+    world.addLightStrip(44.85, 4.2, z, 0.06, 0.12, 4.0, 0x8fd0ff);
+  }
+
+  // Doanh trại + nhà chỉ huy + kho tiếp vận
+  world.addRoom(-20, -16, 15, 10, 3.4, { doors: ['s', 'e'], mat: 'sandstone' });
+  world.addRoom(18, -15, 12, 9, 3.2, { doors: ['n', 'w'], mat: 'sandstone' });
+  world.addRoom(2, 26, 16, 10, 4.0, { doors: ['s'], mat: 'sandstone' });
+  world.addRoom(-26, 4, 8, 7, 3.0, { doors: ['e'], mat: 'metal', thickness: 0.4 });
+  world.addBox(-18, 3.4, -11.5, 3.6, 0.8, 2.2, 'sandbag', { surface: 'concrete' });
+  world.addBox(15, 3.2, -12, 3.0, 0.8, 2.0, 'sandbag', { surface: 'concrete' });
+
+  // Tháp canh có cầu thang lên sàn
+  for (const [px, pz] of [[-30, 28], [-26, 28], [-30, 32], [-26, 32]]) {
+    world.addBox(px, 0, pz, 0.6, 4.0, 0.6, 'metal', { surface: 'metal' });
+  }
+  world.addBox(-28, 4.0, 30, 6, 0.35, 6, 'metal', { surface: 'metal' });
+  world.addRoofRailings(-28, 30, 6, 6, 4.35, 's');
+  world.addStairs(-28, 41.55, { steps: 10, stepH: 0.44, stepD: 0.9, width: 2.2, dir: 's', mat: 'metal' });
+
+  // Bao cát phòng thủ
+  world.addBox(-6, 0, -2, 7, 1.05, 1.1, 'sandbag', { surface: 'concrete' });
+  world.addBox(7, 0, 7, 1.1, 1.05, 7, 'sandbag', { surface: 'concrete' });
+  world.addBox(24, 0, -30, 8, 1.05, 1.1, 'sandbag', { surface: 'concrete' });
+  world.addBox(-34, 0, 20, 1.1, 1.05, 6, 'sandbag', { surface: 'concrete' });
+  world.addBox(12, 0, 22, 6, 1.05, 1.1, 'sandbag', { surface: 'concrete' });
+  world.addBox(-14, 0, 12, 5, 1.05, 1.1, 'sandbag', { surface: 'concrete' });
+
+  // Rào chắn & container
+  world.addBox(0, 0, -10, 3.4, 1.1, 0.9, 'hazard', { surface: 'metal' });
+  world.addBox(30, 0, 4, 0.9, 1.1, 3.4, 'hazard', { surface: 'metal' });
+  world.addBox(-30, 0, -14, 3.4, 1.1, 0.9, 'hazard', { surface: 'metal' });
+  world.addContainer(-38, 0, -4, 'containerC');
+  world.addContainer(32, 0, 18, 'containerA');
+  world.addContainer(12, 0, -34, 'containerB');
+
+  // Thùng & phuy
+  for (const [cx, cz] of [[30, -8], [-36, 34], [6, 36], [24, 10]]) {
+    const s = rand(1.4, 1.9);
+    world.addBox(cx, 0, cz, s, s, s, 'crate', { surface: 'wood' });
+    if (Math.random() < 0.6) world.addBox(cx + s * 0.6, 0, cz + 0.2, s * 0.75, s * 0.75, s * 0.75, 'crate', { surface: 'wood' });
+  }
+  world.addBarrel(-36, -24, 0x4a5a3a);
+  world.addBarrel(30, 30, 0xb5471f);
+  world.addBarrel(-4, -24, 0x2f5d7a);
+  world.addBarrel(18, 32, 0x4a5a3a);
+
+  world.spawns = [
+    V(38, 42, -Math.PI * 0.75),
+    V(-38, 42, Math.PI * 0.75),
+    V(38, -42, -Math.PI * 0.25),
+    V(-38, -42, Math.PI * 0.25),
+    V(0, 40, Math.PI),
+    V(0, -40, 0),
+    V(-40, 0, Math.PI / 2),
+    V(40, 0, -Math.PI / 2),
+    V(24, 38, Math.PI * 0.85),
+    V(-14, -38, -Math.PI * 0.1),
+  ];
+
+  world.patrol = [
+    [0, 10], [0, -6], [20, 0], [-16, 0],
+    [30, 30], [-34, -40], [8, -12], [30, -30],
+    [-12, 32], [22, 10], [-32, 10], [0, 34],
+    [14, -30], [-8, -26], [36, -14], [-20, 22],
+  ].map(([x, z]) => new THREE.Vector3(x, 0.1, z));
+
+  world.addPointLight([2, 4.7, 26], 0xffb45e, 34, 22);
+  world.addPointLight([-28, 5.6, 30], 0x9fd0ff, 22, 18);
+  world.addPointLight([-26, 3.6, 4], 0xffaa5e, 16, 12);
+}
+
+// ---------------------------------------------------------------- urban
+
+function buildUrban(world) {
+  // Đường nhựa
+  world.addBox(0, -1, 0, 92, 1, 92, 'asphalt', { surface: 'concrete' });
+
+  // Tường ngoài cao, bao kín chiến khu
+  world.addBox(0, 0, -46, 92, 8, 2, 'concrete');
+  world.addBox(0, 0, 46, 92, 8, 2, 'concrete');
+  world.addBox(-46, 0, 0, 2, 8, 92, 'concrete');
+  world.addBox(46, 0, 0, 2, 8, 92, 'concrete');
+  for (let x = -32; x <= 32; x += 16) {
+    world.addLightStrip(x, 5.0, -44.85, 3.4, 0.12, 0.06, 0xffb066);
+    world.addLightStrip(x, 5.0, 44.85, 3.4, 0.12, 0.06, 0xffb066);
+  }
+
+  // 4 khối nhà quanh ngã tư, mái bằng đều leo được bằng cầu thang ngoài
+  urbanBuilding(world, { x: -24, z: -22, w: 16, d: 12, h: 3.8, doors: ['e', 'n'], mat: 'brick', stair: 'n' });
+  urbanBuilding(world, { x: 22, z: -22, w: 14, d: 12, h: 3.8, doors: ['w', 'n'], mat: 'concreteDark', stair: 'e' });
+  urbanBuilding(world, { x: -24, z: 22, w: 14, d: 12, h: 3.8, doors: ['s'], mat: 'brick', stair: 'w' });
+  urbanBuilding(world, { x: 22, z: 22, w: 16, d: 12, h: 3.8, doors: ['w', 's'], mat: 'concreteDark', stair: 's' });
+
+  // Khối nhà phụ trên mái + vật tư (che chắn cho người bắn tỉa)
+  world.addBox(26, 4.1, 25, 5, 2.4, 4.8, 'concreteDark');
+  world.addBox(20, 4.1, 24, 1.6, 1.6, 1.6, 'crate', { surface: 'wood' });
+  world.addBox(-20, 4.1, -24, 1.7, 1.7, 1.7, 'crate', { surface: 'wood' });
+  world.addBox(-27, 4.1, 22, 1.5, 1.5, 1.5, 'crate', { surface: 'wood' });
+
+  // Xe bỏ hoang giữa phố
+  addCar(world, -2, 10, true);
+  addCar(world, 12, -2, false);
+
+  // Thùng rác, rào chắn, thùng hàng
+  addDumpster(world, -10, -9);
+  addDumpster(world, 8, 9);
+  world.addBox(4, 0, -7, 3.2, 1.05, 0.9, 'hazard', { surface: 'metal' });
+  world.addBox(-4, 0, 7, 0.9, 1.05, 3.2, 'hazard', { surface: 'metal' });
+  for (const [cx, cz] of [[6, 20], [-6, -22], [20, 10], [-20, 10]]) {
+    const s = rand(1.4, 1.8);
+    world.addBox(cx, 0, cz, s, s, s, 'crate', { surface: 'wood' });
+  }
+  world.addBarrel(-14, 4, 0x2f5d7a);
+  world.addBarrel(14, -4, 0xb5471f);
+
+  // Đèn đường
+  streetLamp(world, 10, 16);
+  streetLamp(world, -10, -16);
+  streetLamp(world, 16, -10);
+  streetLamp(world, -16, 10);
+
+  // Đèn trong nhà
+  world.addPointLight([-24, 2.6, -22], 0xffb066, 14, 10);
+  world.addPointLight([22, 2.6, 22], 0xffb066, 14, 10);
+
+  world.spawns = [
+    V(0, 40, Math.PI),
+    V(0, -40, 0),
+    V(40, 0, -Math.PI / 2),
+    V(-40, 0, Math.PI / 2),
+    V(38, 38, -Math.PI * 0.75),
+    V(-38, 38, Math.PI * 0.75),
+    V(38, -38, -Math.PI * 0.25),
+    V(-38, -38, Math.PI * 0.25),
+    V(0, 24, Math.PI),
+    V(0, -24, 0),
+  ];
+
+  world.patrol = [
+    [0, 32], [0, 18], [0, -18], [0, -32],
+    [18, 0], [30, 0], [-18, 0], [-30, 0],
+    [10, 14], [-10, -14], [18, 14], [-18, 14],
+    [18, -14], [-18, -14], [12, 0], [-12, 0],
+  ].map(([x, z]) => new THREE.Vector3(x, 0.1, z));
+}
+
+function urbanBuilding(world, { x, z, w, d, h, doors, mat, stair }) {
+  world.addRoom(x, z, w, d, h, { doors, mat });
+  world.addRoofRailings(x, z, w, d, h + 0.3, stair);
+
+  const steps = 9;
+  const stepH = (h + 0.3) / steps;
+  const stepD = 0.9;
+  const reach = (steps - 0.5) * stepD;
+  if (stair === 'n') {
+    world.addStairs(x, z - d / 2 - reach, { steps, stepH, stepD, width: 2, dir: 's' });
+  } else if (stair === 's') {
+    world.addStairs(x, z + d / 2 + reach, { steps, stepH, stepD, width: 2, dir: 'n' });
+  } else if (stair === 'e') {
+    world.addStairs(x + w / 2 + reach, z, { steps, stepH, stepD, width: 2, dir: 'w' });
+  } else {
+    world.addStairs(x - w / 2 - reach, z, { steps, stepH, stepD, width: 2, dir: 'e' });
+  }
+}
+
+function addCar(world, x, z, alongZ) {
+  if (alongZ) {
+    world.addBox(x, 0.35, z, 1.9, 0.75, 4.4, 'metal', { surface: 'metal' });
+    world.addBox(x, 1.1, z + 0.1, 1.7, 0.62, 2.2, 'glass', { surface: 'metal' });
+  } else {
+    world.addBox(x, 0.35, z, 4.4, 0.75, 1.9, 'metal', { surface: 'metal' });
+    world.addBox(x + 0.1, 1.1, z, 2.2, 0.62, 1.7, 'glass', { surface: 'metal' });
+  }
+  const wx = alongZ ? 0.8 : 1.5;
+  const wz = alongZ ? 1.5 : 0.8;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      world.addBox(x + sx * wx, 0, z + sz * wz, 0.35, 0.4, 0.6, 'metal', { collide: false, surface: 'metal' });
+    }
+  }
+}
+
+function addDumpster(world, x, z) {
+  world.addBox(x, 0, z, 2.4, 1.4, 1.3, 'metal', { surface: 'metal' });
+  world.addBox(x, 1.4, z, 2.5, 0.12, 1.4, 'hazard', { surface: 'metal' });
+}
+
+function streetLamp(world, x, z) {
+  world.addBox(x, 0, z, 0.16, 5.4, 0.16, 'metal', { surface: 'metal' });
+  world.addBox(x + 0.35, 5.3, z, 0.8, 0.12, 0.3, 'metal', { collide: false });
+  world.addLightStrip(x + 0.6, 5.15, z, 0.26, 0.16, 0.26, 0xffc06b);
+  world.addPointLight([x + 0.6, 5.05, z], 0xffb066, 22, 17);
+}

@@ -80,6 +80,8 @@ const _target = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
 const _end = new THREE.Vector3();
+const _pickEye = new THREE.Vector3();
+const _pickTarget = new THREE.Vector3();
 
 function shortAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -98,6 +100,7 @@ export class BotManager {
     this.bots = [];
     this.nameIndex = 0;
     this.difficulty = 'normal';
+    this.ffa = false;
   }
 
   spawn(count, player, difficulty = 'normal') {
@@ -105,6 +108,7 @@ export class BotManager {
     this.difficulty = BOT_DIFFICULTIES[difficulty] ? difficulty : 'normal';
     const preset = BOT_DIFFICULTIES[this.difficulty];
     const usedSpawns = new Set();
+    this.ffa = Boolean(this.game.matchDef && this.game.matchDef.id !== 'practice');
 
     for (let i = 0; i < count; i++) {
       let spawn = this.world.randomSpawn(player.char.pos, 22);
@@ -155,6 +159,11 @@ export class BotManager {
         seen: false,
         lastSeenPos: spawn.pos.clone(),
         searchTimer: 0,
+        targetKind: 'player',
+        targetBot: null,
+        targetTimer: 0,
+        coverPoint: null,
+        coverTimer: 0,
         aimErrX: rand(-0.5, 0.5),
         aimErrY: rand(-0.4, 0.4),
         aimErrTX: 0,
@@ -269,6 +278,11 @@ export class BotManager {
     bot.seen = false;
     bot.lastSeenPos.copy(spawn.pos);
     bot.searchTimer = 0;
+    bot.targetKind = 'player';
+    bot.targetBot = null;
+    bot.targetTimer = 0;
+    bot.coverPoint = null;
+    bot.coverTimer = 0;
     bot.aimErrX = rand(-0.5, 0.5);
     bot.aimErrY = rand(-0.4, 0.4);
     bot.aimErrTX = 0;
@@ -295,17 +309,120 @@ export class BotManager {
     }
   }
 
+  targetOf(bot, player) {
+    if (bot.targetKind === 'bot') {
+      const b = bot.targetBot;
+      return b && b.fighter.alive ? b : null;
+    }
+    return player.alive ? player : null;
+  }
+
+  /** Chọn kẻ địch gần nhất trong tầm nhìn (FFA: người chơi + bot khác). */
+  selectTarget(bot, player) {
+    const f = bot.fighter;
+    _pickEye.set(f.pos.x, f.pos.y + 1.55, f.pos.z);
+    let bestKind = null;
+    let bestRef = null;
+    let bestScore = Infinity;
+
+    const consider = (kind, ref, x, y, z) => {
+      const d = Math.hypot(x - f.pos.x, z - f.pos.z);
+      if (d > bot.diff.sight || d < 0.4) return;
+      _pickTarget.set(x, y, z);
+      if (!lineOfSight(_pickEye, _pickTarget, this.world.colliders)) return;
+      const isCurrent =
+        (kind === 'player' && bot.targetKind === 'player') ||
+        (kind === 'bot' && bot.targetBot === ref);
+      const score = d - (isCurrent ? 4 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        bestKind = kind;
+        bestRef = ref;
+      }
+    };
+
+    if (player.alive) {
+      const crouched = player.char.height < 1.5;
+      consider('player', player, player.char.pos.x, player.char.pos.y + (crouched ? 1.0 : 1.5), player.char.pos.z);
+    }
+    if (this.ffa) {
+      for (const other of this.bots) {
+        if (other === bot || !other.fighter.alive) continue;
+        consider('bot', other, other.fighter.pos.x, other.fighter.pos.y + 1.5, other.fighter.pos.z);
+      }
+    }
+    if (bestKind) {
+      bot.targetKind = bestKind;
+      bot.targetBot = bestKind === 'bot' ? bestRef : null;
+    }
+  }
+
+  /** Tìm điểm nấp phía sau vật cản cao gần nhất, khuất tầm nhìn đối phương. */
+  findCover(bot, threat) {
+    const f = bot.fighter;
+    let best = null;
+    let bestDist = Infinity;
+    for (const c of this.world.colliders) {
+      if (c.max.y < f.pos.y + 1.35 || c.max.y - c.min.y < 0.9) continue;
+      const cx = (c.min.x + c.max.x) / 2;
+      const cz = (c.min.z + c.max.z) / 2;
+      const bd = Math.hypot(cx - f.pos.x, cz - f.pos.z);
+      if (bd > 15) continue;
+      const pts = [
+        [c.min.x - 0.8, cz],
+        [c.max.x + 0.8, cz],
+        [cx, c.min.z - 0.8],
+        [cx, c.max.z - 0.8],
+      ];
+      for (const [px, pz] of pts) {
+        if (Math.abs(px) > 44 || Math.abs(pz) > 44) continue;
+        if (bot.char.overlapsAt(px, f.pos.y + 0.15, pz)) continue;
+        _pickEye.set(px, f.pos.y + 1.5, pz);
+        if (lineOfSight(threat, _pickEye, this.world.colliders)) continue;
+        const d = Math.hypot(px - f.pos.x, pz - f.pos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { x: px, z: pz };
+        }
+      }
+    }
+    return best;
+  }
+
   updateBot(dt, bot, player) {
     const f = bot.fighter;
     const weapon = bot.weapon;
     const preset = bot.diff;
 
-    _eye.set(f.pos.x, f.pos.y + 1.55, f.pos.z);
-    const crouched = player.char.height < 1.5;
-    _target.set(player.char.pos.x, player.char.pos.y + (crouched ? 1.0 : 1.5), player.char.pos.z);
-    const dist = _eye.distanceTo(_target);
+    bot.targetTimer -= dt;
+    let target = this.targetOf(bot, player);
+    if (!target || bot.targetTimer <= 0) {
+      this.selectTarget(bot, player);
+      bot.targetTimer = rand(0.18, 0.36);
+      target = this.targetOf(bot, player);
+    }
 
-    const canSee = player.alive && dist < preset.sight && lineOfSight(_eye, _target, this.world.colliders);
+    _eye.set(f.pos.x, f.pos.y + 1.55, f.pos.z);
+    let dist = Infinity;
+    let canSee = false;
+    const victimBot = target && target !== player ? target : null;
+    if (target) {
+      if (victimBot) {
+        _target.set(victimBot.fighter.pos.x, victimBot.fighter.pos.y + 1.5, victimBot.fighter.pos.z);
+      } else {
+        const crouched = player.char.height < 1.5;
+        _target.set(player.char.pos.x, player.char.pos.y + (crouched ? 1.0 : 1.5), player.char.pos.z);
+      }
+      dist = _eye.distanceTo(_target);
+      canSee = dist < preset.sight && lineOfSight(_eye, _target, this.world.colliders);
+    } else {
+      _target.set(f.pos.x, f.pos.y + 1.5, f.pos.z);
+    }
+
+    if (bot.reloadTimer > 0) {
+      bot.reloadTimer -= dt;
+      if (bot.reloadTimer <= 0) bot.mag = weapon.magSize;
+    }
 
     if (canSee && !bot.wasSeen) {
       bot.reactTimer = rand(preset.reaction[0], preset.reaction[1]) / bot.skillF;
@@ -357,10 +474,7 @@ export class BotManager {
 
       // Bắn theo nhịp điểm xạ
       bot.fireTimer -= dt;
-      if (bot.reloadTimer > 0) {
-        bot.reloadTimer -= dt;
-        if (bot.reloadTimer <= 0) bot.mag = weapon.magSize;
-      } else if (bot.reactTimer <= 0 && bot.fireTimer <= 0 && dist < preset.sight) {
+      if (bot.reloadTimer <= 0 && bot.reactTimer <= 0 && bot.fireTimer <= 0 && dist < preset.sight) {
         if (bot.mag <= 0) {
           bot.reloadTimer = weapon.reloadTime * rand(0.9, 1.2);
         } else {
@@ -410,6 +524,32 @@ export class BotManager {
           wishZ = dz / d;
           sprint = d > 7;
         }
+      }
+    }
+
+    // Chiến thuật: lùi về chỗ nấp khi máu thấp hoặc đang nạp đạn
+    bot.coverTimer -= dt;
+    if (canSee && (f.hp < 46 || bot.reloadTimer > 0.4)) {
+      if (!bot.coverPoint || bot.coverTimer <= 0) {
+        bot.coverPoint = this.findCover(bot, _target);
+        bot.coverTimer = rand(1.0, 1.8);
+      }
+    } else if (!canSee || f.hp >= 70) {
+      bot.coverPoint = null;
+    }
+    if (bot.coverPoint) {
+      const dx = bot.coverPoint.x - f.pos.x;
+      const dz = bot.coverPoint.z - f.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.9) {
+        wishX = dx / d;
+        wishZ = dz / d;
+        sprint = d > 3.5;
+      } else {
+        wishX = 0;
+        wishZ = 0;
+        sprint = false;
+        f.hp = Math.min(f.maxHp, f.hp + 7 * dt);
       }
     }
 
@@ -536,21 +676,32 @@ export class BotManager {
       bot.fireTimer = (60 / weapon.rpm) * rand(0.95, 1.15);
     }
 
+    const victimBot =
+      bot.targetKind === 'bot' && bot.targetBot && bot.targetBot.fighter.alive ? bot.targetBot : null;
+    const vf = victimBot ? victimBot.fighter : null;
+    const vx = vf ? vf.pos.x : player.char.pos.x;
+    const vz = vf ? vf.pos.z : player.char.pos.z;
+
     const fwdX = -Math.sin(f.yaw);
     const fwdZ = -Math.cos(f.yaw);
     _muzzle.set(f.pos.x + fwdX * 0.65, f.pos.y + 1.35, f.pos.z + fwdZ * 0.65);
 
     this.effects.muzzleFlash(_muzzle, weapon.tracer);
 
-    const dx = player.char.pos.x - f.pos.x;
-    const dz = player.char.pos.z - f.pos.z;
+    const dx = vx - f.pos.x;
+    const dz = vz - f.pos.z;
     const len = Math.hypot(dx, dz) || 1;
-    const pan = clamp((dx / len) * Math.cos(player.yaw) - (dz / len) * Math.sin(player.yaw), -1, 1);
+    const ldx = vx - player.char.pos.x;
+    const ldz = vz - player.char.pos.z;
+    const llen = Math.hypot(ldx, ldz) || 1;
+    const pan = clamp((ldx / llen) * Math.cos(player.yaw) - (ldz / llen) * Math.sin(player.yaw), -1, 1);
     this.audio.shot(weapon, { pan, distance: dist, self: false });
 
     // Sai số ngắm nhìn thấy được: phụ thuộc khoảng cách, di chuyển và nhịp điểm xạ
     const distF = clamp(0.8 + dist * 0.02, 0.8, 2.3);
-    const playerMoveF = 1 + clamp(player.char.speed, 0, 9) * 0.05 + (player.sprinting ? 0.12 : 0);
+    const victimMove = vf ? Math.min(vf.moveSpeed || 0, 9) : player.char.speed;
+    const victimSprint = vf ? false : player.sprinting;
+    const playerMoveF = 1 + clamp(victimMove, 0, 9) * 0.05 + (victimSprint ? 0.12 : 0);
     const botMoveF = 1 + clamp(bot.char.speed, 0, 8) * 0.03;
     const burstF = 1 + Math.min(0.45, bot.burstShots * 0.045);
     const settleF = bot.seenTime < 0.9 ? 1.2 : 1;
@@ -559,22 +710,28 @@ export class BotManager {
     const errX = (bot.aimErrX * 0.6 + gaussian() * 0.55) * sigma;
     const errY = (bot.aimErrY * 0.6 + gaussian() * 0.45) * sigma;
 
-    const crouched = player.char.height < 1.5;
-    const chestY = player.char.pos.y + (crouched ? 0.95 : 1.25);
+    const crouched = !vf && player.char.height < 1.5;
+    const chestY = vf ? vf.pos.y + 1.25 : player.char.pos.y + (crouched ? 0.95 : 1.25);
     const rx = -dz / len;
     const rz = dx / len;
-    _end.set(player.char.pos.x + rx * errX, chestY + errY, player.char.pos.z + rz * errX);
+    _end.set(vx + rx * errX, chestY + errY, vz + rz * errX);
     this.effects.tracer(_muzzle, _end, weapon.tracer);
 
     const hitRadius = 0.5;
-    if (player.alive && Math.hypot(errX, errY) < hitRadius) {
+    const victimAlive = vf ? vf.alive : player.alive;
+    if (victimAlive && Math.hypot(errX, errY) < hitRadius) {
       bot.hits += 1;
       const dmg = weapon.damage * preset.dmgMul * rand(0.85, 1.12) * (0.75 + 0.25 * bot.skillF);
-      const died = player.takeDamage(dmg, f.name);
-      this.game.onLocalDamage(dmg, f.name);
-      if (died) {
-        bot.kills += 1;
-        this.game.onLocalDeath(f.name, weapon);
+      if (vf) {
+        const died = vf.takeHit(dmg);
+        if (died) this.game.onBotKilledByBot(bot, victimBot, weapon);
+      } else {
+        const died = player.takeDamage(dmg, f.name);
+        this.game.onLocalDamage(dmg, f.name);
+        if (died) {
+          bot.kills += 1;
+          this.game.onLocalDeath(f.name, weapon);
+        }
       }
     }
   }

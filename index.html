@@ -122,12 +122,12 @@
           <h1>WARZONE<span>ARENA</span></h1>
           <p class="tagline">
             Game bắn súng 3D nhiều người chơi với 7 loại vũ khí, vật lý đạn và vỏ đạn chân thật,
-            chơi cùng bạn bè qua mạng LAN chỉ trong vài giây.
+            3 bản đồ riêng và lối chơi luyện tập, FFA, Gun Game cùng chế độ phòng online.
           </p>
 
           <div class="menu-actions">
-            <button class="btn btn-primary" data-action="play">
-              <span class="btn-icon">▶</span> Chơi ngay (đấu với bot)
+            <button class="btn btn-primary" data-action="open-play">
+              <span class="btn-icon">▶</span> Chơi đấu với bot
             </button>
             <button class="btn" data-action="lan">🌐 Chơi online</button>
             <button class="btn btn-ghost" data-action="settings">⚙ Cài đặt</button>
@@ -152,6 +152,70 @@
         </div>
       </section>
 
+      <!-- ============ PLAY SETUP ============ -->
+      <section id="play-panel" class="screen modal">
+        <div class="panel wide">
+          <button class="close" data-action="back-to-menu">✕</button>
+          <h2>Chơi đấu với bot</h2>
+          <p class="panel-sub">
+            Chọn chế độ, bản đồ và vũ khí khởi đầu. Ở chế độ FFA và Gun Game, bot cũng đánh lẫn nhau
+            chứ không chỉ nhắm vào bạn.
+          </p>
+          <h3>Chế độ chơi</h3>
+          <div class="card-grid" id="mode-cards"></div>
+          <h3>Bản đồ</h3>
+          <div class="card-grid" id="map-cards"></div>
+          <h3>Vũ khí khởi đầu <span class="muted-note" id="weapon-note"></span></h3>
+          <div class="weapon-picks" id="weapon-picks"></div>
+          <div class="weapon-info" id="weapon-info"></div>
+          <div class="difficulty">
+            <span class="difficulty-label">Độ khó bot</span>
+            <div class="seg" role="group" aria-label="Độ khó bot">
+              <button type="button" class="seg-btn" data-diff="easy">Dễ</button>
+              <button type="button" class="seg-btn" data-diff="normal">Thường</button>
+              <button type="button" class="seg-btn" data-diff="hard">Khó</button>
+            </div>
+          </div>
+          <div class="row panel-actions">
+            <button class="btn btn-primary" data-action="start-match">▶ Vào trận</button>
+            <button class="btn btn-ghost" data-action="back-to-menu">Hủy</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ LOADING ============ -->
+      <div id="loading" class="overlay" aria-hidden="true">
+        <div class="loading-box">
+          <div class="spinner"></div>
+          <p class="loading-title" id="loading-title">ĐANG TRIỂN KHAI</p>
+          <p class="loading-sub" id="loading-sub">Chuẩn bị chiến trường…</p>
+        </div>
+      </div>
+
+      <!-- ============ RESULTS ============ -->
+      <section id="results" class="screen modal">
+        <div class="panel wide">
+          <p class="eyebrow" id="res-outcome">TRẬN ĐẤU KẾT THÚC</p>
+          <h2 id="res-title">CHIẾN THẮNG</h2>
+          <p class="panel-sub" id="res-summary"></p>
+          <div class="result-stats">
+            <div class="stat"><b id="res-kills">0</b><span>Hạ gục</span></div>
+            <div class="stat"><b id="res-deaths">0</b><span>Chết</span></div>
+            <div class="stat"><b id="res-kd">0.00</b><span>K/D</span></div>
+            <div class="stat"><b id="res-time">00:00</b><span>Thời gian</span></div>
+          </div>
+          <h3>Bảng xếp hạng trận</h3>
+          <table class="lb-table">
+            <thead><tr><th>#</th><th>Người chơi</th><th>Hạ gục</th><th>Chết</th><th>K/D</th></tr></thead>
+            <tbody id="res-board"></tbody>
+          </table>
+          <div class="row panel-actions">
+            <button class="btn btn-primary" data-action="rematch">↻ Chơi lại</button>
+            <button class="btn" data-action="results-menu">Về menu</button>
+          </div>
+        </div>
+      </section>
+
       <!-- ============ ONLINE PANEL ============ -->
       <section id="lan-panel" class="screen modal">
         <div class="panel">
@@ -173,6 +237,10 @@
             <label class="field">
               <span>Mật khẩu phòng (để trống nếu không cần)</span>
               <input id="lan-create-pass" maxlength="32" placeholder="Ví dụ: 1234" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Bản đồ phòng</span>
+              <select id="lan-map"></select>
             </label>
             <div class="row">
               <button class="btn btn-primary" data-action="lan-create">Tạo phòng &amp; vào chơi</button>
@@ -223,6 +291,10 @@
           <label class="field">
             <span>Âm lượng (<output id="vol-out">70</output>%)</span>
             <input id="settings-vol" type="range" min="0" max="100" step="1" value="70" />
+          </label>
+          <label class="field">
+            <span>Nhạc nền (<output id="music-out">30</output>%)</span>
+            <input id="settings-music" type="range" min="0" max="100" step="1" value="30" />
           </label>
           <label class="field checkbox">
             <input id="settings-shake" type="checkbox" checked />
@@ -306,6 +378,10 @@
               <h3>Bảng xếp hạng Supabase</h3>
               <p>Kết quả trận đấu được lưu vào Supabase và xếp hạng toàn cầu theo số mạng hạ gục và tỉ lệ K/D.</p>
             </div>
+            <div class="feature">
+              <h3>3 bản đồ, 3 chế độ</h3>
+              <p>Tổ hợp công nghiệp, căn cứ sa mạc và chiến khu đô thị — mỗi map có ánh sáng, vật che và lối vòng riêng. Chế độ Luyện tập, FFA và Gun Game.</p>
+            </div>
           </div>
         </section>
         <section id="guide">
@@ -315,6 +391,7 @@
             <li><kbd>Space</kbd> Nhảy</li>
             <li><kbd>Shift</kbd> Chạy nhanh</li>
             <li><kbd>Ctrl</kbd> Ngồi / thu mình</li>
+            <li><kbd>Ctrl</kbd> khi đang chạy <kbd>Shift</kbd> Trượt</li>
             <li><kbd>Chuột trái</kbd> Bắn</li>
             <li><kbd>Chuột phải</kbd> Ngắm (ADS)</li>
             <li><kbd>R</kbd> Nạp đạn</li>
@@ -328,7 +405,8 @@
           <details><summary>Game có miễn phí không?</summary><p>Có, hoàn toàn miễn phí và không cần tài khoản để chơi.</p></details>
           <details><summary>Có cần tải game về máy không?</summary><p>Không. Game chạy bằng WebGL trong trình duyệt hiện đại (Chrome, Edge, Firefox, Safari).</p></details>
           <details><summary>Chơi nhiều người với bạn bè như thế nào?</summary><p>Bấm <strong>Chơi online</strong> → <strong>Tạo phòng</strong> (có thể đặt mật khẩu) → gửi link mời. Bạn bè mở link, nhập mã phòng và mật khẩu để vào cùng trận. Chơi LAN nội bộ vẫn hỗ trợ bằng <code>npm run server</code>.</p></details>
-          <details><summary>Có chơi được một mình không?</summary><p>Có. Chế độ đấu với bot cho phép bạn luyện tập ngay lập tức.</p></details>
+          <details><summary>Có chơi được một mình không?</summary><p>Có. Chế độ đấu với bot cho phép bạn luyện tập ngay lập tức, với 3 mức độ khó.</p></details>
+          <details><summary>Có những chế độ và bản đồ nào?</summary><p>Ba chế độ đấu bot: Luyện tập (vô hạn), FFA (5 phút / 30 mạng, bot đánh lẫn nhau) và Gun Game (mỗi mạng lên một cấp súng). Ba bản đồ: Tổ hợp công nghiệp, Căn cứ sa mạc và Chiến khu đô thị.</p></details>
         </section>
       </article>
     </div>

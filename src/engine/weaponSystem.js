@@ -27,6 +27,7 @@ export class WeaponSystem {
 
     this.slotIndex = 2;
     this.lastSlot = 2;
+    this.switchLock = false;
     this.cooldown = 0;
     this.reloading = false;
     this.reloadTimer = 0;
@@ -102,7 +103,7 @@ export class WeaponSystem {
   }
 
   switchTo(index) {
-    if (index === this.slotIndex) return;
+    if (this.switchLock || index === this.slotIndex) return;
     this.equip(index);
     this.audio.uiClick();
   }
