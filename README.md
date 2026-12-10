@@ -1,8 +1,8 @@
 # Warzone Arena — Game bắn súng 3D nhiều người chơi trên trình duyệt
 
 FPS 3D WebGL (Three.js + cannon-es): 7 loại súng, vật lý đạn/vỏ đạn/lựu đạn/ragdoll,
-6 bot trong chế độ solo, chơi nhiều người qua LAN (WebSocket), bảng xếp hạng Supabase
-(không cấu hình vẫn có bảng xếp hạng lưu trên máy).
+6 bot trong chế độ solo, chơi nhiều người qua phòng riêng có mật khẩu + link mời
+(WebSocket), bảng xếp hạng Supabase (không cấu hình vẫn có bảng xếp hạng lưu trên máy).
 
 ## Yêu cầu
 - Node.js 18+ (https://nodejs.org)
@@ -12,10 +12,17 @@ FPS 3D WebGL (Three.js + cannon-es): 7 loại súng, vật lý đạn/vỏ đạ
 npm install
 npm run build && npm run server
 ```
-Mở `http://localhost:8787` trên máy chủ, hoặc `http://<IP-LAN>:8787` từ máy khác
-cùng mạng WiFi/LAN. Người chơi khác vào tab "Chơi LAN" và nhập `<IP-LAN>:8787`.
+Mở `http://localhost:8787` (hoặc `http://<IP-LAN>:8787` từ máy khác cùng mạng).
 
-Chế độ phát triển: `npm run dev` (mở http://localhost:5173), `npm start` chạy cả dev + server LAN.
+Chế độ phát triển: `npm run dev` (mở http://localhost:5173), `npm start` chạy cả dev + server.
+
+## Chơi nhiều người bằng link mời
+1. Bấm **Chơi online** → tab **Tạo phòng** → đặt mật khẩu (không bắt buộc) → **Tạo phòng & vào chơi**.
+2. Link mời dạng `https://.../?room=CODE` được tự copy — gửi cho bạn bè.
+3. Bạn bè mở link, nhập tên (và mật khẩu nếu phòng có đặt) → **Vào phòng**.
+
+Trong trận, HUD hiện `PHÒNG CODE · n người`. Máy chủ WebSocket (`server/server.js`)
+giữ vai trò trọng tài máu/mạng hạ gục. Tối đa 16 người/phòng.
 
 ## Bảng xếp hạng Supabase (tùy chọn)
 1. Tạo project tại supabase.com, mở SQL Editor và chạy file `supabase/schema.sql`.
@@ -23,10 +30,33 @@ Chế độ phát triển: `npm run dev` (mở http://localhost:5173), `npm star
 3. Trong game: Cài đặt → dán URL + anon key → "Lưu & kiểm tra".
    Hoặc tạo file `.env` với `VITE_SUPABASE_URL=...` và `VITE_SUPABASE_ANON_KEY=...`.
 
-## Đưa lên Internet để Google index
+## Deploy lên Internet (cần máy chủ WebSocket)
+Vercel/Netlify chỉ host trang tĩnh — không chạy được WebSocket. Có 3 cách:
+
+### Cách A — Render (khuyến nghị, web + WebSocket chung một chỗ)
+1. Push code lên GitHub.
+2. render.com → **New → Blueprint** → chọn repo (file `render.yaml` có sẵn).
+3. Deploy xong, mở `https://<tên>.onrender.com` là chơi được; link mời tự trỏ đúng tên miền.
+   (Gói free ngủ sau ~15 phút không có ai; lần mở đầu chờ ~30 giây.)
+
+### Cách B — Vercel + máy chủ WebSocket riêng
+- Host `server/server.js` ở nơi chạy Node 24/7 (Render, Railway, Fly…).
+- Vercel → Settings → Environment Variables → thêm `VITE_WS_URL=wss://<địa-chỉ-server>` → Redeploy.
+- Vercel giữ vai trò trang + SEO; game tự kết nối máy chủ khi bấm **Chơi online**.
+
+### Cách C — Link tạm từ máy của bạn
+```bash
+npm run build && npm run server
+# terminal khác:
+cloudflared tunnel --url http://localhost:8787
+```
+Gửi link `https://....trycloudflare.com` cho bạn bè (chỉ sống khi máy + tunnel còn chạy).
+
+## Đưa trang tĩnh lên Vercel để Google index
 Deploy thư mục `dist/` lên Vercel / Netlify / Firebase Hosting, sau đó thay
 `https://warzone-arena.example.com` trong `index.html`, `public/sitemap.xml`,
 `public/robots.txt` bằng tên miền thật và gửi sitemap trong Google Search Console.
+(Lưu ý: bản chỉ-Vercel không chơi nhiều người được nếu chưa làm Cách B.)
 
 ## Lưu ý
 - Cổng LAN mặc định: 8787 (đổi bằng biến môi trường PORT). Mở cổng này trong firewall nếu máy khác không vào được.

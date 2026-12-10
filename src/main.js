@@ -213,13 +213,83 @@ function renderLeaderboard(rows) {
   });
 }
 
-$$('.tab').forEach((tab) => {
+$$('[data-lb]').forEach((tab) => {
   tab.addEventListener('click', () => {
-    $$('.tab').forEach((t) => t.classList.remove('active'));
+    $$('[data-lb]').forEach((t) => t.classList.remove('active'));
     tab.classList.add('active');
     loadLeaderboard(tab.dataset.lb);
   });
 });
+
+// ---------------------------------------------------------------- online rooms
+
+function setLanStatus(msg, kind = '') {
+  const el = $('#lan-status');
+  el.className = kind ? `status ${kind}` : 'status';
+  el.textContent = msg;
+}
+
+function selectOnlineTab(mode) {
+  $$('#online-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.onlineTab === mode));
+  $('#online-create').style.display = mode === 'create' ? '' : 'none';
+  $('#online-join').style.display = mode === 'join' ? '' : 'none';
+}
+
+$$('#online-tabs .tab').forEach((tab) => {
+  tab.addEventListener('click', () => selectOnlineTab(tab.dataset.onlineTab));
+});
+
+$('#lan-room').addEventListener('input', (e) => {
+  e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+});
+
+function inviteLink(code) {
+  return `${location.origin}${location.pathname}?room=${encodeURIComponent(code)}`;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function enterOnline({ create, room, password }) {
+  audio.ensure();
+  const name = sanitizeName($('#lan-name').value || settings.name, 'Người chơi');
+  const address = $('#lan-address').value.trim();
+  if (!create && !room) {
+    setLanStatus('Nhập mã phòng (ví dụ 7K9P) để vào.', 'err');
+    return;
+  }
+  const btn = $(create ? '[data-action="lan-create"]' : '[data-action="lan-join"]');
+  if (btn) btn.disabled = true;
+  setLanStatus(create ? 'Đang tạo phòng…' : `Đang vào phòng ${room}…`);
+  try {
+    const welcome = await game.startOnline(name, address, { create, room, password });
+    settings.name = name;
+    persistSettings();
+    hideAllScreens();
+    setMenuStatus('');
+    const code = welcome.room || room;
+    if (code) history.replaceState(null, '', `?room=${encodeURIComponent(code)}`);
+    if (create && code) {
+      const link = inviteLink(code);
+      const copied = await copyText(link);
+      setMenuStatus(
+        copied
+          ? `Phòng ${code} đã tạo — link mời đã được copy. Gửi cho bạn bè là chơi chung ngay!`
+          : `Phòng ${code} đã tạo — gửi link này cho bạn bè: ${link}`,
+      );
+    }
+  } catch (err) {
+    setLanStatus(err.message || 'Không kết nối được máy chủ', 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
 
 // ---------------------------------------------------------------- actions
 
@@ -229,36 +299,6 @@ async function startSolo() {
   const name = sanitizeName(settings.name, 'Người chơi');
   setMenuStatus('');
   game.startSolo(name, settings.difficulty);
-}
-
-async function startLan() {
-  audio.ensure();
-  const name = sanitizeName($('#lan-name').value || settings.name, 'Người chơi');
-  const address = $('#lan-address').value.trim();
-  const status = $('#lan-status');
-  if (!address) {
-    status.className = 'status err';
-    status.textContent = 'Nhập địa chỉ máy chủ, ví dụ 192.168.1.5:8787';
-    return;
-  }
-  const btn = $('[data-action="lan-connect"]');
-  btn.disabled = true;
-  status.className = 'status';
-  status.textContent = `Đang kết nối tới ${address}…`;
-  try {
-    await game.startOnline(name, address);
-    settings.name = name;
-    persistSettings();
-    status.className = 'status ok';
-    status.textContent = 'Đã kết nối!';
-    hideAllScreens();
-    setMenuStatus('');
-  } catch (err) {
-    status.className = 'status err';
-    status.textContent = err.message || 'Không kết nối được máy chủ';
-  } finally {
-    btn.disabled = false;
-  }
 }
 
 async function saveSupabase() {
@@ -301,7 +341,7 @@ document.addEventListener('click', (e) => {
     case 'lan':
       syncSettingsUI();
       openPanel('lan-panel');
-      $('#lan-status').textContent = '';
+      setLanStatus('');
       break;
     case 'settings':
       syncSettingsUI();
@@ -310,15 +350,18 @@ document.addEventListener('click', (e) => {
       break;
     case 'leaderboard':
       openPanel('leaderboard-panel');
-      $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.lb === 'global'));
+      $$('[data-lb]').forEach((t) => t.classList.toggle('active', t.dataset.lb === 'global'));
       loadLeaderboard('global');
       break;
-    case 'lan-connect':
-      startLan();
+    case 'lan-create':
+      enterOnline({ create: true, password: $('#lan-create-pass').value });
       break;
-    case 'lan-host':
-      $('#lan-status').className = 'status';
-      $('#lan-status').textContent = 'Mở terminal và chạy: npm run server — sau đó nhập IP hiện ra vào ô bên trên.';
+    case 'lan-join':
+      enterOnline({
+        create: false,
+        room: $('#lan-room').value.trim().toUpperCase(),
+        password: $('#lan-join-pass').value,
+      });
       break;
     case 'save-supabase':
       saveSupabase();
@@ -359,6 +402,18 @@ window.addEventListener('keydown', (e) => {
 
 syncSettingsUI();
 setMenuStatus('');
+
+// Link mời dạng ?room=CODE: mở sẵn tab Vào phòng
+const invitedRoom = (new URLSearchParams(location.search).get('room') || '')
+  .toUpperCase()
+  .replace(/[^A-Z0-9]/g, '')
+  .slice(0, 6);
+if (invitedRoom) {
+  openPanel('lan-panel');
+  selectOnlineTab('join');
+  $('#lan-room').value = invitedRoom;
+  setLanStatus(`Bạn được mời vào phòng ${invitedRoom}. Nhập tên (và mật khẩu nếu phòng có đặt) rồi bấm Vào phòng.`, 'ok');
+}
 
 // Handle debug (dùng khi phát triển)
 window.__warzone = game;

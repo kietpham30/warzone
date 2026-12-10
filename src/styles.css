@@ -233,6 +233,19 @@ html, body {
 .lan-help pre { margin: 8px 0; }
 .lan-help pre code { display: inline-block; padding: 8px 12px; }
 
+/* ---------- Online rooms ---------- */
+#online-tabs { margin: 6px 0 14px; }
+#lan-room {
+  text-transform: uppercase;
+  letter-spacing: 4px;
+  font-weight: 700;
+  font-family: ui-monospace, Menlo, monospace;
+}
+#lan-panel .lan-help { margin-top: 16px; }
+#lan-panel .lan-help summary { cursor: pointer; color: var(--accent-2); font-weight: 600; }
+#lan-panel .lan-help summary:hover { color: #fff; }
+#lan-panel .lan-help .field { margin-top: 12px; }
+
 /* ---------- Leaderboard ---------- */
 .tabs { display: flex; gap: 8px; margin: 16px 0; }
 .tab {

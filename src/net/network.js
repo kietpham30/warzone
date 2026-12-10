@@ -1,8 +1,14 @@
+const ENV_WS = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_WS_URL) || '';
+
 export function normalizeAddress(raw) {
   let addr = String(raw || '').trim();
-  if (!addr) {
-    const host = location.hostname || '127.0.0.1';
-    return `ws://${host}:8787`;
+  if (!addr || /^auto$/i.test(addr)) {
+    addr = ENV_WS;
+    if (!addr) {
+      if (location.protocol === 'https:') return `wss://${location.host}`;
+      const host = location.hostname || '127.0.0.1';
+      return `ws://${host}:8787`;
+    }
   }
   if (/^wss?:\/\//i.test(addr)) return addr;
   if (/^https?:\/\//i.test(addr)) return addr.replace(/^http/i, 'ws');
@@ -19,9 +25,10 @@ export class NetworkClient {
     this.closed = true;
     this.name = '';
     this.url = '';
+    this.room = null;
   }
 
-  connect(address, name) {
+  connect(address, name, options = {}) {
     this.name = name;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -47,7 +54,12 @@ export class NetworkClient {
 
       ws.onopen = () => {
         this.closed = false;
-        this._send({ t: 'join', name });
+        this._send({
+          t: options.create ? 'create' : 'join',
+          name,
+          room: options.room || undefined,
+          password: options.password || undefined,
+        });
       };
 
       ws.onmessage = (ev) => {
@@ -59,6 +71,7 @@ export class NetworkClient {
         }
         if (msg.t === 'welcome') {
           this.id = msg.id;
+          this.room = msg.room || null;
           if (!settled) {
             settled = true;
             clearTimeout(timeout);
@@ -77,7 +90,7 @@ export class NetworkClient {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
-        reject(new Error(`Không kết nối được tới ${url}. Kiểm tra IP và tường lửa.`));
+        reject(new Error(`Không kết nối được tới ${url}. Kiểm tra máy chủ online hoặc địa chỉ LAN.`));
       };
 
       ws.onclose = () => {

@@ -80,10 +80,10 @@
           },
           {
             "@type": "Question",
-            "name": "Làm sao chơi nhiều người qua LAN?",
+            "name": "Làm sao chơi nhiều người với bạn bè?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Chạy lệnh npm start để mở máy chủ LAN, sau đó vào tab Chơi LAN, nhập địa chỉ IP hiển thị trong terminal (ví dụ 192.168.1.5:8787) trên các máy khác trong cùng mạng."
+              "text": "Vào mục Chơi online, tạo phòng có mật khẩu (hoặc để trống) rồi gửi link mời cho bạn bè. Ai vào cùng mã phòng sẽ chơi chung một trận. Chơi LAN nội bộ cũng hỗ trợ qua npm run server."
             }
           },
           {
@@ -97,8 +97,8 @@
         ]
       }
     </script>
-    <script type="module" crossorigin src="/assets/index-D9C3YA1V.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CWWJipWQ.css">
+    <script type="module" crossorigin src="/assets/index-BSE8GhfV.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-Clxc_PeJ.css">
   </head>
   <body>
     <div id="app">
@@ -131,7 +131,7 @@
             <button class="btn btn-primary" data-action="play">
               <span class="btn-icon">▶</span> Chơi ngay (đấu với bot)
             </button>
-            <button class="btn" data-action="lan">🌐 Chơi LAN</button>
+            <button class="btn" data-action="lan">🌐 Chơi online</button>
             <button class="btn btn-ghost" data-action="settings">⚙ Cài đặt</button>
           </div>
           <div class="difficulty" id="difficulty">
@@ -154,34 +154,58 @@
         </div>
       </section>
 
-      <!-- ============ LAN PANEL ============ -->
+      <!-- ============ ONLINE PANEL ============ -->
       <section id="lan-panel" class="screen modal">
         <div class="panel">
           <button class="close" data-action="back-to-menu">✕</button>
-          <h2>Chơi nhiều người qua LAN</h2>
+          <h2>Chơi nhiều người</h2>
           <p class="panel-sub">
-            Một người chạy <code>npm start</code> trên máy chủ. Trong cùng mạng WiFi / dây LAN, mọi người
-            mở game và nhập địa chỉ máy chủ hiển thị trong terminal.
+            Tạo phòng riêng (có thể đặt mật khẩu) rồi gửi link mời cho bạn bè. Ai vào cùng phòng sẽ chơi
+            chung một trận — tối đa 16 người.
           </p>
           <label class="field">
             <span>Tên hiển thị</span>
             <input id="lan-name" maxlength="16" placeholder="Người chơi" autocomplete="off" />
           </label>
-          <label class="field">
-            <span>Địa chỉ máy chủ</span>
-            <input id="lan-address" placeholder="192.168.1.5:8787" autocomplete="off" />
-          </label>
-          <div class="row">
-            <button class="btn btn-primary" data-action="lan-connect">Kết nối</button>
-            <button class="btn" data-action="lan-host">Hướng dẫn mở máy chủ</button>
+          <div class="tabs" id="online-tabs">
+            <button type="button" class="tab active" data-online-tab="create">Tạo phòng</button>
+            <button type="button" class="tab" data-online-tab="join">Vào phòng</button>
+          </div>
+          <div id="online-create">
+            <label class="field">
+              <span>Mật khẩu phòng (để trống nếu không cần)</span>
+              <input id="lan-create-pass" maxlength="32" placeholder="Ví dụ: 1234" autocomplete="off" />
+            </label>
+            <div class="row">
+              <button class="btn btn-primary" data-action="lan-create">Tạo phòng &amp; vào chơi</button>
+            </div>
+          </div>
+          <div id="online-join" style="display: none">
+            <label class="field">
+              <span>Mã phòng</span>
+              <input id="lan-room" maxlength="6" placeholder="Ví dụ: 7K9P" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Mật khẩu (nếu phòng có đặt)</span>
+              <input id="lan-join-pass" maxlength="32" placeholder="Mật khẩu phòng" autocomplete="off" />
+            </label>
+            <div class="row">
+              <button class="btn btn-primary" data-action="lan-join">Vào phòng</button>
+            </div>
           </div>
           <p id="lan-status" class="status"></p>
-          <div class="lan-help">
-            <b>Mở máy chủ trên máy của bạn:</b>
-            <pre><code>npm run server</code></pre>
-            Terminal sẽ in ra các địa chỉ LAN như <code>192.168.1.5:8787</code>. Người chơi khác nhập
-            đúng địa chỉ đó. Nếu không kết nối được, kiểm tra tường lửa của hệ điều hành cho phép cổng 8787.
-          </div>
+          <details class="lan-help">
+            <summary>Nâng cao: chơi LAN / máy chủ riêng</summary>
+            <label class="field">
+              <span>Địa chỉ máy chủ (để trống nếu dùng máy chủ online)</span>
+              <input id="lan-address" placeholder="192.168.1.5:8787" autocomplete="off" />
+            </label>
+            <p>
+              Chạy <code>npm run build</code> rồi <code>npm run server</code> trên máy chủ để mở phòng
+              trong mạng nội bộ; người chơi khác nhập <code>IP:8787</code> ở trên rồi tạo/vào phòng.
+              Nếu máy khác không kết nối được, mở cổng 8787 TCP trên tường lửa.
+            </p>
+          </details>
         </div>
       </section>
 
@@ -277,8 +301,8 @@
               <p>Lựu đạn nảy theo vật lý, vỏ đạn văng và lăn trên sàn, xác địch văng theo lực bắn, đạn có thời gian bay và trọng lực.</p>
             </div>
             <div class="feature">
-              <h3>Chơi LAN nhiều người</h3>
-              <p>Máy chủ WebSocket nhẹ chạy trong mạng nội bộ. Tối đa 16 người mỗi trận, độ trễ thấp, không cần internet.</p>
+              <h3>Phòng chơi &amp; link mời</h3>
+              <p>Tạo phòng có mật khẩu rồi gửi link mời — bạn bè bấm vào là chơi chung. Tối đa 16 người mỗi trận, máy chủ WebSocket giữ vai trò trọng tài.</p>
             </div>
             <div class="feature">
               <h3>Bảng xếp hạng Supabase</h3>
@@ -305,7 +329,7 @@
           <h2>Câu hỏi thường gặp</h2>
           <details><summary>Game có miễn phí không?</summary><p>Có, hoàn toàn miễn phí và không cần tài khoản để chơi.</p></details>
           <details><summary>Có cần tải game về máy không?</summary><p>Không. Game chạy bằng WebGL trong trình duyệt hiện đại (Chrome, Edge, Firefox, Safari).</p></details>
-          <details><summary>Chơi LAN như thế nào?</summary><p>Chạy <code>npm start</code> trên một máy, sau đó người chơi khác trong cùng mạng nhập địa chỉ IP máy chủ vào mục Chơi LAN.</p></details>
+          <details><summary>Chơi nhiều người với bạn bè như thế nào?</summary><p>Bấm <strong>Chơi online</strong> → <strong>Tạo phòng</strong> (có thể đặt mật khẩu) → gửi link mời. Bạn bè mở link, nhập mã phòng và mật khẩu để vào cùng trận. Chơi LAN nội bộ vẫn hỗ trợ bằng <code>npm run server</code>.</p></details>
           <details><summary>Có chơi được một mình không?</summary><p>Có. Chế độ đấu với bot cho phép bạn luyện tập ngay lập tức.</p></details>
         </section>
       </article>

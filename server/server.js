@@ -8,11 +8,32 @@ import { WebSocketServer } from 'ws';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
 const PORT = Number(process.env.PORT) || 8787;
-const MAX_PLAYERS = 16;
 const hasBuild = fs.existsSync(path.join(DIST_DIR, 'index.html'));
 
 const players = new Map();
+const rooms = new Map();
 let nextId = 1;
+
+const MAX_ROOM_PLAYERS = 16;
+const MAX_ROOMS = 200;
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function makeRoomCode() {
+  for (let tries = 0; tries < 50; tries++) {
+    let code = '';
+    for (let i = 0; i < 4; i++) code += ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)];
+    if (!rooms.has(code)) return code;
+  }
+  return `R${Date.now().toString(36).toUpperCase().slice(-4)}`;
+}
+
+function cleanRoomCode(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+function sanitizePassword(raw) {
+  return String(raw || '').slice(0, 32);
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -40,8 +61,8 @@ function lanAddresses() {
   return out;
 }
 
-function publicPlayers() {
-  return [...players.values()].map((p) => ({
+function publicPlayers(room) {
+  return [...room.players.values()].map((p) => ({
     id: p.id,
     name: p.name,
     kills: p.kills,
@@ -57,8 +78,8 @@ function send(ws, obj) {
   } catch {}
 }
 
-function broadcast(obj, excludeId = null) {
-  for (const p of players.values()) {
+function broadcast(room, obj, excludeId = null) {
+  for (const p of room.players.values()) {
     if (p.id === excludeId) continue;
     send(p.ws, obj);
   }
@@ -133,13 +154,13 @@ function statusPage() {
   <div class="card">
     <h1>WARZONE <b>ARENA</b></h1>
     <p class="sub">Máy chủ LAN đang chạy trên cổng ${PORT}. Mọi người trong cùng mạng WiFi/dây LAN đều có thể vào chơi.</p>
-    <div class="status"><span class="dot"></span> Online · ${players.size}/${MAX_PLAYERS} người chơi</div>
+    <div class="status"><span class="dot"></span> Online · ${players.size} người trong ${rooms.size} phòng</div>
     ${hasBuild ? '<p class="sub">Vào game trực tiếp tại một trong các địa chỉ:</p>' : ''}
     ${hasBuild ? ipRows : '<p class="sub">Chưa có bản build. Chạy <code>npm run build</code> để máy chủ này phục vụ luôn game, hoặc mở game bằng <code>npm run dev</code> rồi vào tab Chơi LAN và nhập:</p>' + ipRows.replaceAll('<a class="btn"', '<span') + ''}
     <div class="hint">
       ${hasBuild ? '' : 'Địa chỉ máy chủ cho mục <b>Chơi LAN</b> trong game: <code>' + (lanAddresses()[0] || '127.0.0.1') + ':' + PORT + '</code><br>'}
       Kiểm tra tường lửa của hệ điều hành nếu máy khác không kết nối được (mở cổng ${PORT} TCP).
-      Tối đa ${MAX_PLAYERS} người mỗi trận.
+      Tối đa ${MAX_ROOM_PLAYERS} người mỗi phòng.
     </div>
     <div class="players" id="players"></div>
   </div>
@@ -149,9 +170,9 @@ function statusPage() {
         const r = await fetch('/api/info');
         const d = await r.json();
         const el = document.getElementById('players');
-        el.innerHTML = d.players.length
-          ? '<b>Đang chơi:</b> ' + d.players.map(p => p.name + ' (' + p.kills + ' kills)').join(' · ')
-          : '<span style="color:#90a0ad">Chưa có ai trong trận. Hãy là người đầu tiên!</span>';
+        el.innerHTML = d.roomList.length
+          ? '<b>Phòng đang mở:</b> ' + d.roomList.map(r => r.code + ' (' + r.players + '/' + r.max + (r.locked ? ', có mật khẩu' : '') + ')').join(' · ')
+          : '<span style="color:#90a0ad">Chưa có phòng nào. Hãy là người tạo phòng đầu tiên!</span>';
       }catch{}
     }
     tick(); setInterval(tick, 3000);
@@ -162,12 +183,20 @@ function statusPage() {
 const server = http.createServer((req, res) => {
   const url = (req.url || '/').split('?')[0];
   if (url === '/api/info') {
+    const roomList = [...rooms.values()].map((r) => ({
+      code: r.code,
+      players: r.players.size,
+      max: MAX_ROOM_PLAYERS,
+      locked: !!r.password,
+    }));
     const body = JSON.stringify({
-      name: 'Warzone Arena LAN',
+      name: 'Warzone Arena',
       port: PORT,
       ips: lanAddresses(),
-      players: publicPlayers(),
-      maxPlayers: MAX_PLAYERS,
+      players: players.size,
+      rooms: rooms.size,
+      roomList,
+      maxPlayers: MAX_ROOM_PLAYERS,
       hasBuild,
     });
     res.writeHead(200, {
@@ -214,10 +243,43 @@ wss.on('connection', (ws) => {
     }
     if (!msg || typeof msg.t !== 'string') return;
 
-    if (msg.t === 'join') {
+    if (msg.t === 'join' || msg.t === 'create') {
       if (ws.playerId) return;
-      if (players.size >= MAX_PLAYERS) {
-        send(ws, { t: 'error', message: 'Trận đấu đã đầy (16 người)' });
+      let room;
+      if (msg.t === 'create') {
+        if (rooms.size >= MAX_ROOMS) {
+          send(ws, { t: 'error', message: 'Máy chủ đã đạt giới hạn số phòng, thử lại sau.' });
+          setTimeout(() => ws.close(), 50);
+          return;
+        }
+        const code = makeRoomCode();
+        room = {
+          code,
+          password: sanitizePassword(msg.password),
+          players: new Map(),
+          createdAt: Date.now(),
+        };
+        rooms.set(code, room);
+      } else {
+        const code = msg.room ? cleanRoomCode(msg.room) : 'LAN';
+        room = rooms.get(code);
+        if (!room && !msg.room) {
+          room = { code: 'LAN', password: '', players: new Map(), createdAt: Date.now() };
+          rooms.set('LAN', room);
+        }
+        if (!room) {
+          send(ws, { t: 'error', message: 'Phòng không tồn tại hoặc đã đóng.' });
+          setTimeout(() => ws.close(), 50);
+          return;
+        }
+        if (room.password && room.password !== sanitizePassword(msg.password)) {
+          send(ws, { t: 'error', message: 'Sai mật khẩu phòng.' });
+          setTimeout(() => ws.close(), 50);
+          return;
+        }
+      }
+      if (room.players.size >= MAX_ROOM_PLAYERS) {
+        send(ws, { t: 'error', message: `Phòng đã đầy (${MAX_ROOM_PLAYERS} người).` });
         setTimeout(() => ws.close(), 50);
         return;
       }
@@ -227,6 +289,7 @@ wss.on('connection', (ws) => {
         id,
         ws,
         name,
+        room,
         kills: 0,
         deaths: 0,
         hp: 100,
@@ -236,17 +299,19 @@ wss.on('connection', (ws) => {
         lastHit: 0,
       };
       players.set(id, player);
+      room.players.set(id, player);
       ws.playerId = id;
       send(ws, {
         t: 'welcome',
         id,
         name,
-        players: publicPlayers(),
-        maxPlayers: MAX_PLAYERS,
+        room: room.code,
+        players: publicPlayers(room),
+        maxPlayers: MAX_ROOM_PLAYERS,
       });
-      broadcast({ t: 'players', players: publicPlayers() });
-      broadcast({ t: 'toast', message: `${name} đã vào trận` }, id);
-      console.log(`[+] ${name} (${id}) tham gia — ${players.size}/${MAX_PLAYERS}`);
+      broadcast(room, { t: 'players', players: publicPlayers(room) });
+      broadcast(room, { t: 'toast', message: `${name} đã vào phòng` }, id);
+      console.log(`[+] ${name} (${id}) vào phòng ${room.code} — ${room.players.size}/${MAX_ROOM_PLAYERS}`);
       return;
     }
 
@@ -265,6 +330,7 @@ wss.on('connection', (ws) => {
       me.alive = alive;
       me.lastState = { p, y: yaw, w: typeof msg.w === 'string' ? msg.w.slice(0, 20) : '', hp, a: alive };
       broadcast(
+        me.room,
         {
           t: 'state',
           id: me.id,
@@ -287,6 +353,7 @@ wss.on('connection', (ws) => {
       const o = msg.o.map(Number).map((v) => (Number.isFinite(v) ? v : 0));
       const d = msg.d.map(Number).map((v) => (Number.isFinite(v) ? v : 0));
       broadcast(
+        me.room,
         {
           t: 'fire',
           id: me.id,
@@ -304,7 +371,7 @@ wss.on('connection', (ws) => {
       if (now - me.lastHit < 18) return;
       me.lastHit = now;
       const target = players.get(String(msg.target));
-      if (!target || !target.alive || !me.alive) return;
+      if (!target || target.room !== me.room || !target.alive || !me.alive) return;
       const dmg = Math.max(1, Math.min(140, Number(msg.dmg) || 0));
       target.hp = Math.max(0, target.hp - dmg);
       send(target.ws, { t: 'hp', hp: target.hp });
@@ -312,7 +379,7 @@ wss.on('connection', (ws) => {
         target.alive = false;
         me.kills += 1;
         target.deaths += 1;
-        broadcast({
+        broadcast(me.room, {
           t: 'kill',
           killerId: me.id,
           killerName: me.name,
@@ -321,7 +388,7 @@ wss.on('connection', (ws) => {
           weapon: typeof msg.w === 'string' ? msg.w.slice(0, 20) : 'rifle',
           headshot: msg.head === 1 || msg.head === true,
         });
-        broadcast({ t: 'players', players: publicPlayers() });
+        broadcast(me.room, { t: 'players', players: publicPlayers(me.room) });
         console.log(`[x] ${me.name} hạ ${target.name}`);
       }
       return;
@@ -331,7 +398,7 @@ wss.on('connection', (ws) => {
       me.hp = 100;
       me.alive = true;
       send(me.ws, { t: 'hp', hp: 100 });
-      broadcast({ t: 'respawn', id: me.id });
+      broadcast(me.room, { t: 'respawn', id: me.id });
       return;
     }
   });
@@ -341,10 +408,14 @@ wss.on('connection', (ws) => {
     if (!ws.playerId) return;
     const player = players.get(ws.playerId);
     players.delete(ws.playerId);
-    if (player) {
-      broadcast({ t: 'left', id: player.id });
-      broadcast({ t: 'players', players: publicPlayers() });
-      console.log(`[-] ${player.name} rời trận — ${players.size}/${MAX_PLAYERS}`);
+    if (!player) return;
+    player.room.players.delete(player.id);
+    broadcast(player.room, { t: 'left', id: player.id });
+    broadcast(player.room, { t: 'players', players: publicPlayers(player.room) });
+    console.log(`[-] ${player.name} rời phòng ${player.room.code} — ${player.room.players.size}/${MAX_ROOM_PLAYERS}`);
+    if (player.room.players.size === 0) {
+      rooms.delete(player.room.code);
+      console.log(`[~] Phòng ${player.room.code} đã đóng`);
     }
   });
 
@@ -365,8 +436,9 @@ const pingTimer = setInterval(() => {
 }, 30000);
 
 setInterval(() => {
-  if (players.size === 0) return;
-  broadcast({ t: 'scores', players: publicPlayers() });
+  for (const room of rooms.values()) {
+    broadcast(room, { t: 'scores', players: publicPlayers(room) });
+  }
 }, 3000);
 
 server.listen(PORT, '0.0.0.0', () => {
@@ -376,7 +448,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('  ╔══════════════════════════════════════════════════╗');
   console.log('  ║           WARZONE ARENA — LAN SERVER             ║');
   console.log('  ╚══════════════════════════════════════════════════╝');
-  console.log(`  Cổng: ${PORT}   Tối đa: ${MAX_PLAYERS} người   Build: ${hasBuild ? 'có (phục vụ game)' : 'chưa có'}`);
+  console.log(`  Cổng: ${PORT}   Tối đa: ${MAX_ROOM_PLAYERS} người/phòng   Build: ${hasBuild ? 'có (phục vụ game)' : 'chưa có'}`);
   console.log('');
   if (hasBuild) {
     console.log('  Mở game trong trình duyệt:');

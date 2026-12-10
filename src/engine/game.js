@@ -30,6 +30,7 @@ export class Game {
     this.respawnTimer = 0;
     this.network = null;
     this.selfId = null;
+    this.roomCode = null;
     this.remoteFighters = new Map();
     this.netPlayers = [];
     this.stateAccum = 0;
@@ -176,7 +177,7 @@ export class Game {
     this.requestLockSafe();
   }
 
-  async startOnline(name, address) {
+  async startOnline(name, address, options = {}) {
     this.cleanupMatch();
     this.player.name = sanitizeName(name, 'Người chơi');
     this.player.sensitivity = this.settings.sensitivity;
@@ -194,9 +195,10 @@ export class Game {
       onClose: () => this.handleDisconnect(),
     });
 
-    const welcome = await client.connect(address, this.player.name);
+    const welcome = await client.connect(address, this.player.name, options);
     this.network = client;
     this.selfId = welcome.id;
+    this.roomCode = welcome.room || null;
     this.mode = 'online';
     this.active = true;
     this.paused = false;
@@ -212,15 +214,21 @@ export class Game {
     this.weapons.equip(2, true);
 
     this.hud.show(true);
-    this.hud.setMode(`LAN · ${welcome.players.length} người chơi`);
+    this.hud.setMode(this.onlineModeLabel(welcome.players.length));
     this.hud.setScores(0, 0);
     this.hud.setHealth(100);
     this.hud.setTimer(0);
     this.hud.showRespawn(false);
-    this.hud.toast('Đã kết nối máy chủ LAN. Chúc may mắn!');
+    this.hud.toast(
+      this.roomCode ? `Đã vào phòng ${this.roomCode}. Gửi link mời để bạn bè vào cùng trận!` : 'Đã kết nối máy chủ LAN. Chúc may mắn!'
+    );
     this.updateScoreboard();
     this.requestLockSafe();
     return welcome;
+  }
+
+  onlineModeLabel(count) {
+    return this.roomCode ? `PHÒNG ${this.roomCode} · ${count} người` : `LAN · ${count} người chơi`;
   }
 
   requestLockSafe() {
@@ -241,6 +249,7 @@ export class Game {
     this.remoteFighters.clear();
     this.netPlayers = [];
     this.selfId = null;
+    this.roomCode = null;
     this.respawnTimer = 0;
     this.stateAccum = 0;
     if (this.network) {
@@ -321,7 +330,7 @@ export class Game {
       this.player.deaths = self.deaths;
       this.hud.setScores(self.kills, self.deaths);
     }
-    this.hud.setMode(`LAN · ${this.netPlayers.length} người chơi`);
+    this.hud.setMode(this.onlineModeLabel(this.netPlayers.length));
     this.updateScoreboard();
   }
 
@@ -337,7 +346,7 @@ export class Game {
           this.ensureRemoteFighter(p);
         }
       }
-      this.hud.setMode(`LAN · ${list.length} người chơi`);
+      this.hud.setMode(this.onlineModeLabel(list.length));
     }
     if (leftId) {
       const f = this.remoteFighters.get(leftId);
