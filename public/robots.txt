@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Bản đồ trang
+Sitemap: https://warzone-arena.example.com/sitemap.xml

@@ -1,0 +1,364 @@
+import './styles.css';
+import { AudioEngine } from './engine/audio.js';
+import { Game } from './engine/game.js';
+import { dataService } from './supabase.js';
+import { sanitizeName } from './util.js';
+
+const SETTINGS_KEY = 'wa_settings';
+const DEFAULTS = { name: 'Người chơi', sensitivity: 1, volume: 0.7, shake: true, difficulty: 'normal' };
+
+function loadSettings() {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+const settings = loadSettings();
+function persistSettings() {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
+
+// Đưa nội dung landing vào luồng cuộn của menu (tốt cho SEO và người dùng)
+const seo = $('#seo');
+if (seo) $('#menu').appendChild(seo);
+
+const canvas = $('#game-canvas');
+const app = $('#app');
+
+const hudEl = document.createElement('div');
+hudEl.id = 'hud';
+app.appendChild(hudEl);
+
+const audio = new AudioEngine();
+audio.setVolume(settings.volume);
+
+let panelReturn = 'menu';
+
+const game = new Game({
+  canvas,
+  hudContainer: hudEl,
+  audio,
+  settings,
+  callbacks: {
+    onPause: () => {
+      hideAllScreens();
+      $('#pause').classList.add('active');
+    },
+    onResume: () => {
+      hideAllScreens();
+    },
+    onExit: (msg) => {
+      showMenu();
+      if (msg) setMenuStatus(msg);
+    },
+  },
+});
+
+// ---------------------------------------------------------------- screens
+
+function hideAllScreens() {
+  $$('.screen').forEach((s) => s.classList.remove('active'));
+  $('#menu').classList.remove('active');
+}
+
+function showMenu() {
+  hideAllScreens();
+  $('#menu').classList.add('active');
+  game.hud.show(false);
+}
+
+function showPause() {
+  hideAllScreens();
+  $('#pause').classList.add('active');
+}
+
+function openPanel(id) {
+  panelReturn = $('#pause').classList.contains('active') ? 'pause' : 'menu';
+  hideAllScreens();
+  document.getElementById(id).classList.add('active');
+}
+
+function closePanel() {
+  hideAllScreens();
+  if (panelReturn === 'pause' && game.active) {
+    $('#pause').classList.add('active');
+  } else {
+    showMenu();
+  }
+}
+
+function setMenuStatus(msg, isError = false) {
+  const el = $('#menu-status');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.toggle('err', isError);
+}
+
+// ---------------------------------------------------------------- settings UI
+
+function syncSettingsUI() {
+  $('#settings-name').value = settings.name;
+  $('#lan-name').value = settings.name;
+  $('#settings-sens').value = settings.sensitivity;
+  $('#settings-vol').value = Math.round(settings.volume * 100);
+  $('#settings-shake').checked = settings.shake;
+  $('#sens-out').textContent = Number(settings.sensitivity).toFixed(2);
+  $('#vol-out').textContent = Math.round(settings.volume * 100);
+  audio.setVolume(settings.volume);
+  syncDifficultyUI();
+  if (game && game.player) {
+    game.player.sensitivity = settings.sensitivity;
+    game.player.shakeEnabled = settings.shake;
+  }
+}
+
+const DIFFICULTY_KEYS = ['easy', 'normal', 'hard'];
+function syncDifficultyUI() {
+  if (!DIFFICULTY_KEYS.includes(settings.difficulty)) settings.difficulty = 'normal';
+  $$('.seg-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.diff === settings.difficulty));
+}
+
+function syncSupabaseUI() {
+  $('#settings-sb-url').value = dataService.config.url || '';
+  $('#settings-sb-key').value = dataService.config.key || '';
+  const el = $('#settings-sb-status');
+  if (dataService.configured) {
+    el.textContent = 'Đã cấu hình Supabase. Điểm số sẽ được lưu trực tuyến.';
+    el.className = 'status ok';
+  } else {
+    el.textContent = 'Chưa cấu hình — điểm sẽ chỉ lưu trên máy này.';
+    el.className = 'status';
+  }
+}
+
+$('#settings-name').addEventListener('input', (e) => {
+  settings.name = sanitizeName(e.target.value, 'Người chơi');
+  $('#lan-name').value = settings.name;
+  persistSettings();
+});
+
+$('#settings-sens').addEventListener('input', (e) => {
+  settings.sensitivity = Number(e.target.value);
+  $('#sens-out').textContent = settings.sensitivity.toFixed(2);
+  if (game.player) game.player.sensitivity = settings.sensitivity;
+  persistSettings();
+});
+
+$('#settings-vol').addEventListener('input', (e) => {
+  settings.volume = Number(e.target.value) / 100;
+  $('#vol-out').textContent = Math.round(settings.volume * 100);
+  audio.setVolume(settings.volume);
+  persistSettings();
+});
+
+$('#settings-shake').addEventListener('change', (e) => {
+  settings.shake = e.target.checked;
+  if (game.player) game.player.shakeEnabled = settings.shake;
+  persistSettings();
+});
+
+$('#lan-name').addEventListener('input', (e) => {
+  settings.name = sanitizeName(e.target.value, 'Người chơi');
+  persistSettings();
+});
+
+// ---------------------------------------------------------------- leaderboard
+
+async function loadLeaderboard(mode) {
+  const body = $('#lb-body');
+  const status = $('#lb-status');
+  body.innerHTML = '';
+  status.className = 'status';
+
+  if (mode === 'local') {
+    const rows = dataService.localLeaderboard();
+    renderLeaderboard(rows);
+    status.textContent = rows.length ? `Tổng ${rows.length} người chơi trên máy này.` : '';
+    if (!rows.length) body.innerHTML = '<tr><td colspan="5">Chưa có trận nào được lưu.</td></tr>';
+    return;
+  }
+
+  if (!dataService.configured) {
+    body.innerHTML = '<tr><td colspan="5">Chưa cấu hình Supabase. Mở Cài đặt để dán URL và anon key.</td></tr>';
+    return;
+  }
+  status.textContent = 'Đang tải bảng xếp hạng…';
+  try {
+    const rows = await dataService.topPlayers(20);
+    renderLeaderboard(rows);
+    status.className = 'status ok';
+    status.textContent = rows.length ? 'Xếp hạng toàn cầu theo tổng số mạng hạ gục.' : 'Chưa có ai trên bảng xếp hạng.';
+    if (!rows.length) body.innerHTML = '<tr><td colspan="5">Chưa có dữ liệu.</td></tr>';
+  } catch (err) {
+    status.className = 'status err';
+    status.textContent = `Không tải được bảng xếp hạng: ${err.message}`;
+    body.innerHTML = '<tr><td colspan="5">Lỗi kết nối Supabase.</td></tr>';
+  }
+}
+
+function renderLeaderboard(rows) {
+  const body = $('#lb-body');
+  body.innerHTML = '';
+  rows.slice(0, 20).forEach((r, i) => {
+    const kd = (r.kills / Math.max(1, r.deaths)).toFixed(2);
+    const tr = document.createElement('tr');
+    if (r.name === settings.name) tr.className = 'me';
+    tr.innerHTML = `<td>${i + 1}</td><td></td><td>${r.kills}</td><td>${r.deaths}</td><td>${kd}</td>`;
+    tr.children[1].textContent = r.name;
+    body.appendChild(tr);
+  });
+}
+
+$$('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    $$('.tab').forEach((t) => t.classList.remove('active'));
+    tab.classList.add('active');
+    loadLeaderboard(tab.dataset.lb);
+  });
+});
+
+// ---------------------------------------------------------------- actions
+
+async function startSolo() {
+  audio.ensure();
+  hideAllScreens();
+  const name = sanitizeName(settings.name, 'Người chơi');
+  setMenuStatus('');
+  game.startSolo(name, settings.difficulty);
+}
+
+async function startLan() {
+  audio.ensure();
+  const name = sanitizeName($('#lan-name').value || settings.name, 'Người chơi');
+  const address = $('#lan-address').value.trim();
+  const status = $('#lan-status');
+  if (!address) {
+    status.className = 'status err';
+    status.textContent = 'Nhập địa chỉ máy chủ, ví dụ 192.168.1.5:8787';
+    return;
+  }
+  const btn = $('[data-action="lan-connect"]');
+  btn.disabled = true;
+  status.className = 'status';
+  status.textContent = `Đang kết nối tới ${address}…`;
+  try {
+    await game.startOnline(name, address);
+    settings.name = name;
+    persistSettings();
+    status.className = 'status ok';
+    status.textContent = 'Đã kết nối!';
+    hideAllScreens();
+    setMenuStatus('');
+  } catch (err) {
+    status.className = 'status err';
+    status.textContent = err.message || 'Không kết nối được máy chủ';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function saveSupabase() {
+  const url = $('#settings-sb-url').value.trim();
+  const key = $('#settings-sb-key').value.trim();
+  const status = $('#settings-sb-status');
+  dataService.saveConfig(url, key);
+  if (!dataService.configured) {
+    status.className = 'status';
+    status.textContent = 'Đã xóa cấu hình Supabase. Điểm chỉ lưu cục bộ.';
+    return;
+  }
+  status.className = 'status';
+  status.textContent = 'Đang kiểm tra kết nối…';
+  try {
+    await dataService.ensure();
+    status.className = 'status ok';
+    status.textContent = 'Kết nối Supabase thành công! Điểm số sẽ được lưu trực tuyến.';
+  } catch (err) {
+    status.className = 'status err';
+    status.textContent = `Lỗi: ${err.message}. Kiểm tra URL, anon key và bật Anonymous sign-in.`;
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const diffBtn = e.target.closest('[data-diff]');
+  if (diffBtn) {
+    settings.difficulty = diffBtn.dataset.diff;
+    persistSettings();
+    syncDifficultyUI();
+    return;
+  }
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  switch (action) {
+    case 'play':
+      startSolo();
+      break;
+    case 'lan':
+      syncSettingsUI();
+      openPanel('lan-panel');
+      $('#lan-status').textContent = '';
+      break;
+    case 'settings':
+      syncSettingsUI();
+      syncSupabaseUI();
+      openPanel('settings-panel');
+      break;
+    case 'leaderboard':
+      openPanel('leaderboard-panel');
+      $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.lb === 'global'));
+      loadLeaderboard('global');
+      break;
+    case 'lan-connect':
+      startLan();
+      break;
+    case 'lan-host':
+      $('#lan-status').className = 'status';
+      $('#lan-status').textContent = 'Mở terminal và chạy: npm run server — sau đó nhập IP hiện ra vào ô bên trên.';
+      break;
+    case 'save-supabase':
+      saveSupabase();
+      break;
+    case 'back-to-menu':
+      closePanel();
+      break;
+    case 'resume':
+      hideAllScreens();
+      game.resume();
+      break;
+    case 'quit':
+      hideAllScreens();
+      showMenu();
+      game.quitToMenu();
+      break;
+    default:
+      break;
+  }
+});
+
+// Nav links: cuộn tới nội dung landing
+$$('.menu-links a').forEach((a) => {
+  a.addEventListener('click', () => {
+    const target = document.querySelector(a.getAttribute('href'));
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if ($('#menu').classList.contains('active')) {
+    e.preventDefault();
+    startSolo();
+  }
+});
+
+syncSettingsUI();
+setMenuStatus('');
+
+// Handle debug (dùng khi phát triển)
+window.__warzone = game;

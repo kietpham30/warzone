@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Warzone Arena – Game bắn súng 3D nhiều người chơi miễn phí trên trình duyệt</title>
+    <meta
+      name="description"
+      content="Warzone Arena là game bắn súng FPS 3D nhiều người chơi miễn phí chạy trực tiếp trên trình duyệt. 7 loại súng, vật lý đạn thật, chơi online qua LAN, bảng xếp hạng Supabase và không cần tải về."
+    />
+    <meta
+      name="keywords"
+      content="game bắn súng 3d, game fps online, game bắn súng nhiều người chơi, game bắn súng trình duyệt, warzone arena, game fps lan, game bắn súng miễn phí, webgl shooter"
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="author" content="Warzone Arena" />
+    <meta name="theme-color" content="#0b0f14" />
+    <link rel="canonical" href="https://warzone-arena.example.com/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Warzone Arena" />
+    <meta property="og:title" content="Warzone Arena – Game bắn súng 3D nhiều người chơi miễn phí" />
+    <meta
+      property="og:description"
+      content="FPS 3D chạy trên trình duyệt: 7 loại súng, vật lý đạn và vỏ đạn chân thật, chơi nhiều người qua LAN, bảng xếp hạng online. Vào chơi trong 5 giây, không cần cài đặt."
+    />
+    <meta property="og:url" content="https://warzone-arena.example.com/" />
+    <meta property="og:image" content="https://warzone-arena.example.com/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="vi_VN" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Warzone Arena – Game bắn súng 3D nhiều người chơi miễn phí" />
+    <meta
+      name="twitter:description"
+      content="Game FPS 3D nhiều người chơi trên trình duyệt với 7 loại súng, vật lý chân thật và chế độ LAN."
+    />
+    <meta name="twitter:image" content="https://warzone-arena.example.com/og-image.jpg" />
+
+    <!-- Structured data: VideoGame -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Warzone Arena",
+        "alternateName": "Warzone Arena FPS",
+        "url": "https://warzone-arena.example.com/",
+        "description": "Game bắn súng FPS 3D nhiều người chơi miễn phí trên trình duyệt với 7 loại súng, vật lý đạn chân thật, chế độ chơi LAN và bảng xếp hạng trực tuyến.",
+        "image": "https://warzone-arena.example.com/og-image.jpg",
+        "genre": ["First-Person Shooter", "Bắn súng góc nhìn thứ nhất", "Multiplayer"],
+        "gamePlatform": ["Web browser", "PC", "Mac"],
+        "playMode": ["MultiPlayer", "SinglePlayer"],
+        "applicationCategory": "Game",
+        "operatingSystem": "Any",
+        "numberOfPlayers": { "@type": "QuantitativeValue", "minValue": 1, "maxValue": 16 },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "VND", "availability": "https://schema.org/InStock" },
+        "publisher": { "@type": "Organization", "name": "Warzone Arena" }
+      }
+    </script>
+
+    <!-- Structured data: FAQ -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Warzone Arena có miễn phí không?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Có. Warzone Arena hoàn toàn miễn phí, chạy trực tiếp trên trình duyệt và không cần tải hay cài đặt."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Làm sao chơi nhiều người qua LAN?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Chạy lệnh npm start để mở máy chủ LAN, sau đó vào tab Chơi LAN, nhập địa chỉ IP hiển thị trong terminal (ví dụ 192.168.1.5:8787) trên các máy khác trong cùng mạng."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Game có bao nhiêu loại súng?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Có 7 loại: súng lục, SMG, súng trường, shotgun, súng bắn tỉa, LMG và súng phóng lựu, mỗi loại có độ giật, độ tản và vật lý đạn riêng."
+            }
+          }
+        ]
+      }
+    </script>
+    <script type="module" crossorigin src="/assets/index-D9C3YA1V.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CWWJipWQ.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="Màn chơi 3D của Warzone Arena"></canvas>
+
+      <!-- ============ MAIN MENU / LANDING ============ -->
+      <section id="menu" class="screen active">
+        <div class="menu-top">
+          <div class="brand">
+            <span class="brand-mark">WA</span>
+            <span class="brand-name">WARZONE<b>ARENA</b></span>
+          </div>
+          <nav class="menu-links">
+            <a href="#about">Giới thiệu</a>
+            <a href="#features">Tính năng</a>
+            <a href="#guide">Hướng dẫn</a>
+            <a href="#faq">FAQ</a>
+          </nav>
+        </div>
+
+        <div class="menu-hero">
+          <p class="eyebrow">FPS 3D · Trình duyệt · Miễn phí</p>
+          <h1>WARZONE<span>ARENA</span></h1>
+          <p class="tagline">
+            Game bắn súng 3D nhiều người chơi với 7 loại vũ khí, vật lý đạn và vỏ đạn chân thật,
+            chơi cùng bạn bè qua mạng LAN chỉ trong vài giây.
+          </p>
+
+          <div class="menu-actions">
+            <button class="btn btn-primary" data-action="play">
+              <span class="btn-icon">▶</span> Chơi ngay (đấu với bot)
+            </button>
+            <button class="btn" data-action="lan">🌐 Chơi LAN</button>
+            <button class="btn btn-ghost" data-action="settings">⚙ Cài đặt</button>
+          </div>
+          <div class="difficulty" id="difficulty">
+            <span class="difficulty-label">Độ khó bot</span>
+            <div class="seg" role="group" aria-label="Độ khó bot">
+              <button type="button" class="seg-btn" data-diff="easy">Dễ</button>
+              <button type="button" class="seg-btn active" data-diff="normal">Thường</button>
+              <button type="button" class="seg-btn" data-diff="hard">Khó</button>
+            </div>
+          </div>
+          <p class="hint">Nhấn <kbd>Enter</kbd> để chơi ngay · <kbd>Click</kbd> để khóa chuột · <kbd>Esc</kbd> để mở menu</p>
+          <p id="menu-status" class="status"></p>
+        </div>
+
+        <div class="menu-bottom">
+          <div class="stat"><b>7</b><span>loại súng</span></div>
+          <div class="stat"><b>16</b><span>người / trận</span></div>
+          <div class="stat"><b>60</b><span>FPS mục tiêu</span></div>
+          <div class="stat"><b>0 ₫</b><span>không cần tải</span></div>
+        </div>
+      </section>
+
+      <!-- ============ LAN PANEL ============ -->
+      <section id="lan-panel" class="screen modal">
+        <div class="panel">
+          <button class="close" data-action="back-to-menu">✕</button>
+          <h2>Chơi nhiều người qua LAN</h2>
+          <p class="panel-sub">
+            Một người chạy <code>npm start</code> trên máy chủ. Trong cùng mạng WiFi / dây LAN, mọi người
+            mở game và nhập địa chỉ máy chủ hiển thị trong terminal.
+          </p>
+          <label class="field">
+            <span>Tên hiển thị</span>
+            <input id="lan-name" maxlength="16" placeholder="Người chơi" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Địa chỉ máy chủ</span>
+            <input id="lan-address" placeholder="192.168.1.5:8787" autocomplete="off" />
+          </label>
+          <div class="row">
+            <button class="btn btn-primary" data-action="lan-connect">Kết nối</button>
+            <button class="btn" data-action="lan-host">Hướng dẫn mở máy chủ</button>
+          </div>
+          <p id="lan-status" class="status"></p>
+          <div class="lan-help">
+            <b>Mở máy chủ trên máy của bạn:</b>
+            <pre><code>npm run server</code></pre>
+            Terminal sẽ in ra các địa chỉ LAN như <code>192.168.1.5:8787</code>. Người chơi khác nhập
+            đúng địa chỉ đó. Nếu không kết nối được, kiểm tra tường lửa của hệ điều hành cho phép cổng 8787.
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SETTINGS ============ -->
+      <section id="settings-panel" class="screen modal">
+        <div class="panel">
+          <button class="close" data-action="back-to-menu">✕</button>
+          <h2>Cài đặt</h2>
+          <label class="field">
+            <span>Tên hiển thị</span>
+            <input id="settings-name" maxlength="16" placeholder="Người chơi" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Độ nhạy chuột (<output id="sens-out">1.0</output>)</span>
+            <input id="settings-sens" type="range" min="0.2" max="3" step="0.05" value="1" />
+          </label>
+          <label class="field">
+            <span>Âm lượng (<output id="vol-out">70</output>%)</span>
+            <input id="settings-vol" type="range" min="0" max="100" step="1" value="70" />
+          </label>
+          <label class="field checkbox">
+            <input id="settings-shake" type="checkbox" checked />
+            <span>Rung camera khi bắn / trúng đạn</span>
+          </label>
+          <hr />
+          <h3>Supabase (bảng xếp hạng online)</h3>
+          <p class="panel-sub">Dán URL và anon key của dự án Supabase để lưu điểm và xếp hạng toàn cầu.</p>
+          <label class="field">
+            <span>Supabase URL</span>
+            <input id="settings-sb-url" placeholder="https://xxxx.supabase.co" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Supabase anon key</span>
+            <input id="settings-sb-key" placeholder="eyJhbGciOi..." autocomplete="off" />
+          </label>
+          <div class="row">
+            <button class="btn" data-action="save-supabase">Lưu &amp; kiểm tra</button>
+          </div>
+          <p id="settings-sb-status" class="status"></p>
+        </div>
+      </section>
+
+      <!-- ============ LEADERBOARD ============ -->
+      <section id="leaderboard-panel" class="screen modal">
+        <div class="panel wide">
+          <button class="close" data-action="back-to-menu">✕</button>
+          <h2>Bảng xếp hạng</h2>
+          <div class="tabs">
+            <button class="tab active" data-lb="global">Toàn cầu (Supabase)</button>
+            <button class="tab" data-lb="local">Trên máy này</button>
+          </div>
+          <table class="lb-table">
+            <thead><tr><th>#</th><th>Người chơi</th><th>Hạ gục</th><th>Chết</th><th>K/D</th></tr></thead>
+            <tbody id="lb-body"></tbody>
+          </table>
+          <p id="lb-status" class="status"></p>
+        </div>
+      </section>
+
+      <!-- ============ PAUSE ============ -->
+      <section id="pause" class="screen modal">
+        <div class="panel">
+          <h2>Tạm dừng</h2>
+          <div class="col">
+            <button class="btn btn-primary" data-action="resume">Tiếp tục</button>
+            <button class="btn" data-action="leaderboard">Bảng xếp hạng</button>
+            <button class="btn" data-action="settings">Cài đặt</button>
+            <button class="btn btn-danger" data-action="quit">Thoát về menu</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SEO CONTENT (also real landing content) ============ -->
+      <article id="seo" class="seo">
+        <section id="about">
+          <h2>Warzone Arena là gì?</h2>
+          <p>
+            Warzone Arena là <strong>game bắn súng 3D góc nhìn thứ nhất (FPS) nhiều người chơi</strong>
+            chạy trực tiếp trong trình duyệt bằng WebGL. Bạn không cần tải game, không cần cài đặt —
+            mở trang là vào trận. Trò chơi được thiết kế cho các trận đấu nhanh trong đấu trường
+            công nghiệp, nơi mỗi khẩu súng có độ giật, độ tản đạn và âm thanh riêng.
+          </p>
+        </section>
+        <section id="features">
+          <h2>Tính năng nổi bật</h2>
+          <div class="feature-grid">
+            <div class="feature">
+              <h3>7 loại súng</h3>
+              <p>Súng lục, SMG, súng trường, shotgun, bắn tỉa, LMG và súng phóng lựu — mỗi loại có đạn, độ giật và nhịp bắn thật.</p>
+            </div>
+            <div class="feature">
+              <h3>Vật lý chân thật</h3>
+              <p>Lựu đạn nảy theo vật lý, vỏ đạn văng và lăn trên sàn, xác địch văng theo lực bắn, đạn có thời gian bay và trọng lực.</p>
+            </div>
+            <div class="feature">
+              <h3>Chơi LAN nhiều người</h3>
+              <p>Máy chủ WebSocket nhẹ chạy trong mạng nội bộ. Tối đa 16 người mỗi trận, độ trễ thấp, không cần internet.</p>
+            </div>
+            <div class="feature">
+              <h3>Bảng xếp hạng Supabase</h3>
+              <p>Kết quả trận đấu được lưu vào Supabase và xếp hạng toàn cầu theo số mạng hạ gục và tỉ lệ K/D.</p>
+            </div>
+          </div>
+        </section>
+        <section id="guide">
+          <h2>Hướng dẫn điều khiển</h2>
+          <ul class="keys">
+            <li><kbd>W A S D</kbd> Di chuyển</li>
+            <li><kbd>Space</kbd> Nhảy</li>
+            <li><kbd>Shift</kbd> Chạy nhanh</li>
+            <li><kbd>Ctrl</kbd> Ngồi / thu mình</li>
+            <li><kbd>Chuột trái</kbd> Bắn</li>
+            <li><kbd>Chuột phải</kbd> Ngắm (ADS)</li>
+            <li><kbd>R</kbd> Nạp đạn</li>
+            <li><kbd>1–7</kbd> Đổi súng</li>
+            <li><kbd>Q</kbd> Đổi súng nhanh</li>
+            <li><kbd>Esc</kbd> Tạm dừng</li>
+          </ul>
+        </section>
+        <section id="faq">
+          <h2>Câu hỏi thường gặp</h2>
+          <details><summary>Game có miễn phí không?</summary><p>Có, hoàn toàn miễn phí và không cần tài khoản để chơi.</p></details>
+          <details><summary>Có cần tải game về máy không?</summary><p>Không. Game chạy bằng WebGL trong trình duyệt hiện đại (Chrome, Edge, Firefox, Safari).</p></details>
+          <details><summary>Chơi LAN như thế nào?</summary><p>Chạy <code>npm start</code> trên một máy, sau đó người chơi khác trong cùng mạng nhập địa chỉ IP máy chủ vào mục Chơi LAN.</p></details>
+          <details><summary>Có chơi được một mình không?</summary><p>Có. Chế độ đấu với bot cho phép bạn luyện tập ngay lập tức.</p></details>
+        </section>
+      </article>
+    </div>
+
+    <noscript>
+      <h1>Warzone Arena — Game bắn súng 3D nhiều người chơi</h1>
+      <p>Warzone Arena là game FPS 3D miễn phí chạy trên trình duyệt với 7 loại súng, vật lý chân thật và chế độ chơi LAN. Hãy bật JavaScript để chơi.</p>
+    </noscript>
+
+  </body>
+</html>

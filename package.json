@@ -1,0 +1,24 @@
+{
+  "name": "warzone-arena",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Warzone Arena - game ban sung 3D nhieu nguoi choi tren trinh duyet",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "server": "node server/server.js",
+    "start": "concurrently -n WEB,LAN -c cyan,yellow \"vite --host\" \"node server/server.js\""
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "cannon-es": "^0.20.0",
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "vite": "^6.0.0"
+  }
+}

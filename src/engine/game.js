@@ -1,0 +1,742 @@
+import * as THREE from 'three';
+import { World } from './world.js';
+import { Effects } from './effects.js';
+import { Physics } from './physics.js';
+import { Player } from './player.js';
+import { WeaponSystem } from './weaponSystem.js';
+import { BotManager, BOT_DIFFICULTIES } from './bots.js';
+import { HUD } from './hud.js';
+import { Input } from './input.js';
+import { Fighter } from './entities.js';
+import { WEAPON_BY_ID } from './weapons.js';
+import { NetworkClient } from '../net/network.js';
+import { dataService } from '../supabase.js';
+import { clamp, rand, sanitizeName } from '../util.js';
+
+const RESPAWN_TIME = 3;
+
+export class Game {
+  constructor({ canvas, hudContainer, audio, settings, callbacks = {} }) {
+    this.canvas = canvas;
+    this.audio = audio;
+    this.settings = settings;
+    this.callbacks = callbacks;
+    this.mode = 'menu';
+    this.active = false;
+    this.paused = false;
+    this.suppressPause = false;
+    this.matchTime = 0;
+    this.menuTime = 0;
+    this.respawnTimer = 0;
+    this.network = null;
+    this.selfId = null;
+    this.remoteFighters = new Map();
+    this.netPlayers = [];
+    this.stateAccum = 0;
+    this.scoreboardTimer = 0;
+    this.statsSaved = false;
+
+    this.initRenderer(canvas);
+    this.hud = new HUD(hudContainer);
+    this.initScene();
+    this.input = new Input();
+    this.input.onLockChange = (locked) => {
+      if (!locked && this.active && !this.paused && !this.suppressPause) this.pause();
+    };
+
+    this.bindCanvas();
+
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+
+    this.clock = new THREE.Clock();
+    this.loop = this.loop.bind(this);
+    requestAnimationFrame(this.loop);
+  }
+
+  initRenderer(canvas) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+      stencil: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.autoClear = false;
+  }
+
+  initScene() {
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(76, 1, 0.06, 600);
+    this.camera.position.set(0, 20, 40);
+
+    this.world = new World(this.scene);
+    this.effects = new Effects(this.scene);
+    this.physics = new Physics(this.scene);
+    this.physics.buildWorld(this.world.colliders);
+
+    this.player = new Player({
+      camera: this.camera,
+      colliders: this.world.colliders,
+      audio: this.audio,
+    });
+    this.player.name = this.settings.name;
+    this.player.sensitivity = this.settings.sensitivity;
+    this.player.shakeEnabled = this.settings.shake;
+
+    this.vmScene = new THREE.Scene();
+    const vmLights = new THREE.Group();
+    const amb = new THREE.HemisphereLight(0xdfe8f0, 0x2a2018, 1.15);
+    vmLights.add(amb);
+    const dir = new THREE.DirectionalLight(0xffe6c8, 2.0);
+    dir.position.set(1.4, 2.4, 1.8);
+    vmLights.add(dir);
+    const rim = new THREE.DirectionalLight(0x6fa8ff, 0.8);
+    rim.position.set(-2, 1, -1);
+    vmLights.add(rim);
+    this.vmScene.add(vmLights);
+
+    this.weapons = new WeaponSystem({
+      game: this,
+      player: this.player,
+      audio: this.audio,
+      effects: this.effects,
+      physics: this.physics,
+      hud: this.hud,
+      vmScene: this.vmScene,
+    });
+
+    this.bots = new BotManager({
+      scene: this.scene,
+      world: this.world,
+      audio: this.audio,
+      effects: this.effects,
+      physics: this.physics,
+      game: this,
+    });
+  }
+
+  bindCanvas() {
+    this.canvas.addEventListener('mousedown', () => {
+      if (this.active && !this.paused && !this.input.locked) {
+        this.input.requestLock(this.canvas);
+      }
+    });
+  }
+
+  resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.weapons.vmCamera.aspect = w / h;
+    this.weapons.vmCamera.updateProjectionMatrix();
+  }
+
+  // ---------------------------------------------------------------- modes
+
+  startSolo(name, difficulty = 'normal') {
+    this.cleanupMatch();
+    this.mode = 'solo';
+    this.active = true;
+    this.paused = false;
+    this.matchTime = 0;
+    this.statsSaved = false;
+    this.player.name = sanitizeName(name, 'Người chơi');
+    this.player.sensitivity = this.settings.sensitivity;
+    this.player.shakeEnabled = this.settings.shake;
+    this.player.kills = 0;
+    this.player.deaths = 0;
+    this.player.streak = 0;
+    this.player.bestStreak = 0;
+
+    const spawn = this.world.randomSpawn(this.player.char.pos, 0);
+    this.player.spawn(spawn);
+    this.weapons.refillAll();
+    this.weapons.equip(2, true);
+
+    this.bots.spawn(6, this.player, difficulty);
+    const diff = BOT_DIFFICULTIES[this.bots.difficulty] || BOT_DIFFICULTIES.normal;
+    this.hud.show(true);
+    this.hud.setMode(`ĐẤU VỚI BOT · 6 đối thủ · ${diff.label}`);
+    this.hud.setScores(0, 0);
+    this.hud.setHealth(100);
+    this.hud.setTimer(0);
+    this.hud.showRespawn(false);
+    this.hud.toast(`Trận đấu bắt đầu! Độ khó ${diff.label} — tiêu diệt 6 bot.`);
+    this.updateScoreboard();
+    this.requestLockSafe();
+  }
+
+  async startOnline(name, address) {
+    this.cleanupMatch();
+    this.player.name = sanitizeName(name, 'Người chơi');
+    this.player.sensitivity = this.settings.sensitivity;
+    this.player.shakeEnabled = this.settings.shake;
+
+    const client = new NetworkClient({
+      onWelcome: (msg) => this.handleWelcome(msg),
+      onPlayers: (list, leftId) => this.handlePlayers(list, leftId),
+      onState: (msg) => this.handleRemoteState(msg),
+      onFire: (msg) => this.handleRemoteFire(msg),
+      onKill: (msg) => this.handleKill(msg),
+      onHp: (hp) => this.handleHp(hp),
+      onRespawn: (id) => this.handleRespawn(id),
+      onToast: (msg) => this.hud.toast(msg),
+      onClose: () => this.handleDisconnect(),
+    });
+
+    const welcome = await client.connect(address, this.player.name);
+    this.network = client;
+    this.selfId = welcome.id;
+    this.mode = 'online';
+    this.active = true;
+    this.paused = false;
+    this.matchTime = 0;
+    this.statsSaved = false;
+    this.player.kills = 0;
+    this.player.deaths = 0;
+    this.player.streak = 0;
+
+    const spawn = this.world.randomSpawn(null, 0);
+    this.player.spawn(spawn);
+    this.weapons.refillAll();
+    this.weapons.equip(2, true);
+
+    this.hud.show(true);
+    this.hud.setMode(`LAN · ${welcome.players.length} người chơi`);
+    this.hud.setScores(0, 0);
+    this.hud.setHealth(100);
+    this.hud.setTimer(0);
+    this.hud.showRespawn(false);
+    this.hud.toast('Đã kết nối máy chủ LAN. Chúc may mắn!');
+    this.updateScoreboard();
+    this.requestLockSafe();
+    return welcome;
+  }
+
+  requestLockSafe() {
+    try {
+      this.input.requestLock(this.canvas);
+    } catch {}
+    setTimeout(() => {
+      if (!this.input.locked && this.active && !this.paused) {
+        this.hud.toast('Nhấn vào màn hình để khóa chuột');
+      }
+    }, 500);
+  }
+
+  cleanupMatch() {
+    this.bots.clear();
+    this.physics.clear();
+    for (const f of this.remoteFighters.values()) f.dispose();
+    this.remoteFighters.clear();
+    this.netPlayers = [];
+    this.selfId = null;
+    this.respawnTimer = 0;
+    this.stateAccum = 0;
+    if (this.network) {
+      this.network.disconnect();
+      this.network = null;
+    }
+  }
+
+  pause() {
+    if (!this.active || this.paused) return;
+    this.paused = true;
+    this.input.exitLock();
+    this.input.reset();
+    this.callbacks.onPause?.();
+  }
+
+  resume() {
+    if (!this.active) return;
+    this.paused = false;
+    this.callbacks.onResume?.();
+    this.requestLockSafe();
+  }
+
+  async quitToMenu() {
+    if (!this.active) {
+      this.callbacks.onExit?.('');
+      return;
+    }
+    const prevMode = this.mode;
+    const stats = {
+      name: this.player.name,
+      kills: this.player.kills,
+      deaths: this.player.deaths,
+      mode: prevMode === 'online' ? 'lan' : 'solo',
+      durationSec: this.matchTime,
+    };
+
+    this.suppressPause = true;
+    this.input.exitLock();
+    this.input.reset();
+    this.active = false;
+    this.paused = false;
+    this.mode = 'menu';
+    this.hud.show(false);
+    this.hud.showRespawn(false);
+    this.hud.toggleScoreboard(false);
+
+    this.cleanupMatch();
+    this.camera.fov = 76;
+    this.camera.updateProjectionMatrix();
+
+    let statusMessage = '';
+    if (stats.kills + stats.deaths > 0 && !this.statsSaved) {
+      this.statsSaved = true;
+      try {
+        const res = await dataService.saveMatch(stats);
+        statusMessage = res.message;
+      } catch (err) {
+        statusMessage = `Không lưu được kết quả: ${err.message}`;
+      }
+    }
+    this.suppressPause = false;
+    this.callbacks.onExit?.(statusMessage);
+  }
+
+  // ---------------------------------------------------------------- network
+
+  handleWelcome(msg) {
+    this.selfId = msg.id;
+    this.netPlayers = msg.players || [];
+    for (const p of this.netPlayers) {
+      if (p.id === this.selfId) continue;
+      this.ensureRemoteFighter(p);
+    }
+    const self = this.netPlayers.find((p) => p.id === this.selfId);
+    if (self) {
+      this.player.kills = self.kills;
+      this.player.deaths = self.deaths;
+      this.hud.setScores(self.kills, self.deaths);
+    }
+    this.hud.setMode(`LAN · ${this.netPlayers.length} người chơi`);
+    this.updateScoreboard();
+  }
+
+  handlePlayers(list, leftId) {
+    if (list) {
+      this.netPlayers = list;
+      for (const p of list) {
+        if (p.id === this.selfId) {
+          this.player.kills = p.kills;
+          this.player.deaths = p.deaths;
+          this.hud.setScores(p.kills, p.deaths);
+        } else {
+          this.ensureRemoteFighter(p);
+        }
+      }
+      this.hud.setMode(`LAN · ${list.length} người chơi`);
+    }
+    if (leftId) {
+      const f = this.remoteFighters.get(leftId);
+      if (f) {
+        f.dispose();
+        this.remoteFighters.delete(leftId);
+      }
+    }
+    this.updateScoreboard();
+  }
+
+  ensureRemoteFighter(p) {
+    let f = this.remoteFighters.get(p.id);
+    if (f) {
+      if (f.name !== p.name) f.setName(p.name);
+      return f;
+    }
+    const palette = Math.abs(hashCode(p.id)) % 6;
+    f = new Fighter(this.scene, { name: p.name, palette, isRemote: true });
+    f.netId = p.id;
+    f.respawn(0, -50, 0, 0);
+    this.remoteFighters.set(p.id, f);
+    return f;
+  }
+
+  handleRemoteState(msg) {
+    const f = this.remoteFighters.get(msg.id) || this.ensureRemoteFighter({ id: msg.id, name: 'Người chơi' });
+    if (msg.a === 0) {
+      if (f.alive) f.die();
+      return;
+    }
+    if (!f.alive) {
+      f.respawn(msg.p[0], msg.p[1], msg.p[2], msg.y);
+    }
+    f.setRemoteTarget(msg.p[0], msg.p[1], msg.p[2], msg.y);
+  }
+
+  handleRemoteFire(msg) {
+    if (msg.id === this.selfId) return;
+    const def = WEAPON_BY_ID[msg.w] || WEAPON_BY_ID.rifle;
+    const origin = new THREE.Vector3(msg.o[0], msg.o[1], msg.o[2]);
+    const dir = new THREE.Vector3(msg.d[0], msg.d[1], msg.d[2]);
+    if (dir.lengthSq() < 0.0001) return;
+    dir.normalize();
+    const end = origin.clone().addScaledVector(dir, 45);
+    this.effects.tracer(origin, end, def.tracer);
+    this.effects.muzzleFlash(origin, def.tracer);
+
+    const dx = origin.x - this.player.char.pos.x;
+    const dz = origin.z - this.player.char.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const len = dist || 1;
+    const pan = clamp((dx / len) * Math.cos(this.player.yaw) - (dz / len) * Math.sin(this.player.yaw), -1, 1);
+    this.audio.shot(def, { pan, distance: dist, self: false });
+  }
+
+  handleKill(msg) {
+    const weaponShort = WEAPON_BY_ID[msg.weapon]?.short || String(msg.weapon || '').toUpperCase();
+    const killerIsMe = msg.killerId === this.selfId;
+    const victimIsMe = msg.victimId === this.selfId;
+    this.hud.killfeed(msg.killerName, msg.victimName, weaponShort, killerIsMe, victimIsMe);
+
+    if (killerIsMe) {
+      this.player.kills += 1;
+      this.player.streak += 1;
+      this.player.bestStreak = Math.max(this.player.bestStreak, this.player.streak);
+      this.hud.setScores(this.player.kills, this.player.deaths);
+      this.hud.hitmarker(true);
+      this.audio.hitmarker(true);
+      this.hud.toast(`Hạ gục ${msg.victimName}${msg.headshot ? ' — HEADSHOT' : ''}`, 1600);
+      this.updateScoreboard();
+    }
+
+    const victim = this.remoteFighters.get(msg.victimId);
+    if (victim) {
+      const dir = new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1));
+      if (victim.alive) {
+        this.physics.spawnRagdoll(victim.pos.clone(), dir);
+        victim.die();
+      }
+    }
+
+    if (victimIsMe) {
+      this.player.hp = 0;
+      this.player.alive = false;
+      this.player.deaths += 1;
+      this.player.streak = 0;
+      this.audio.death();
+      this.hud.setHealth(0);
+      this.hud.setScores(this.player.kills, this.player.deaths);
+      this.hud.showRespawn(true, RESPAWN_TIME);
+      this.respawnTimer = RESPAWN_TIME;
+      this.updateScoreboard();
+    }
+  }
+
+  handleHp(hp) {
+    if (!this.player.alive) return;
+    const prev = this.player.hp;
+    this.player.hp = hp;
+    this.hud.setHealth(hp);
+    if (hp < prev) {
+      this.hud.damageFlash();
+      this.player.shake = Math.min(1.2, this.player.shake + 0.2);
+    }
+  }
+
+  handleRespawn(id) {
+    if (id === this.selfId) return;
+    const f = this.remoteFighters.get(id);
+    if (f) {
+      f.alive = true;
+      f.hp = 100;
+      f.group.visible = true;
+    }
+  }
+
+  handleDisconnect() {
+    if (!this.active) return;
+    this.hud.toast('Mất kết nối tới máy chủ LAN', 4000);
+    setTimeout(() => {
+      if (this.active) this.quitToMenu();
+    }, 1200);
+  }
+
+  // ---------------------------------------------------------------- combat
+
+  getTargets() {
+    const list = [];
+    for (const bot of this.bots.bots) if (bot.fighter.alive) list.push(bot.fighter);
+    for (const f of this.remoteFighters.values()) if (f.alive) list.push(f);
+    return list;
+  }
+
+  damageFighter(fighter, dmg, { headshot = false, weapon, point } = {}) {
+    if (this.mode === 'online') {
+      const dead = fighter.takeHit(dmg);
+      if (fighter.netId && this.network) {
+        this.network.sendHit(fighter.netId, dmg, weapon.id, headshot);
+      }
+      if (dead) {
+        fighter.alive = false;
+        fighter.group.visible = false;
+        const dir = new THREE.Vector3(point ? point.x - this.player.char.pos.x : 0, 0, point ? point.z - this.player.char.pos.z : 0);
+        if (dir.lengthSq() < 0.01) dir.set(rand(-1, 1), 0, rand(-1, 1));
+        dir.normalize();
+        this.physics.spawnRagdoll(fighter.pos.clone(), dir);
+        return true;
+      }
+      return false;
+    }
+
+    const bot = this.bots.find(fighter);
+    if (!bot) return false;
+    const dead = fighter.takeHit(dmg);
+    if (dead) {
+      this.onBotKilled(bot, weapon, headshot);
+      return true;
+    }
+    return false;
+  }
+
+  onBotKilled(bot, weapon, headshot) {
+    this.player.kills += 1;
+    this.player.streak += 1;
+    this.player.bestStreak = Math.max(this.player.bestStreak, this.player.streak);
+    this.hud.setScores(this.player.kills, this.player.deaths);
+    this.hud.killfeed('Bạn', bot.fighter.name, weapon.short, true, false);
+    this.hud.toast(
+      `Hạ gục ${bot.fighter.name}${headshot ? ' — HEADSHOT' : ''}${this.player.streak >= 3 ? ` · Chuỗi ${this.player.streak}` : ''}`,
+      1800,
+    );
+    this.audio.hitmarker(true);
+
+    const dir = new THREE.Vector3()
+      .subVectors(bot.fighter.pos, this.player.char.pos)
+      .setY(0);
+    if (dir.lengthSq() < 0.01) dir.set(rand(-1, 1), 0, rand(-1, 1));
+    dir.normalize();
+    this.physics.spawnRagdoll(bot.fighter.pos.clone(), dir);
+    bot.fighter.die();
+    bot.deaths += 1;
+    bot.deadTimer = rand(3.5, 5.5);
+    this.updateScoreboard();
+  }
+
+  onLocalDamage(amount, fromName) {
+    this.hud.damageFlash();
+  }
+
+  onLocalDeath(killerName, weapon) {
+    this.player.alive = false;
+    this.player.deaths += 1;
+    this.player.streak = 0;
+    this.hud.setHealth(0);
+    this.hud.setScores(this.player.kills, this.player.deaths);
+    this.hud.killfeed(killerName, 'Bạn', weapon.short, false, true);
+    this.hud.showRespawn(true, RESPAWN_TIME);
+    this.respawnTimer = RESPAWN_TIME;
+    this.audio.death();
+    const dir = new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1)).normalize();
+    this.physics.spawnRagdoll(this.player.char.pos.clone(), dir);
+    this.updateScoreboard();
+  }
+
+  onGrenadeExplode(pos, def, owner) {
+    this.effects.explosion(pos);
+    this.physics.applyExplosionImpulse(pos, def.blastRadius, 13);
+    this.audio.explosion({ distance: pos.distanceTo(this.player.camera.position) });
+
+    const distToPlayer = pos.distanceTo(this.player.camera.position);
+    if (distToPlayer < def.blastRadius) {
+      const falloff = 1 - distToPlayer / def.blastRadius;
+      this.player.shake = Math.min(1.6, this.player.shake + falloff * 1.3);
+      if (this.player.alive) {
+        const dmg = def.blastDamage * falloff * 0.55;
+        if (dmg > 2) {
+          const died = this.player.takeDamage(dmg, 'lựu đạn');
+          this.hud.setHealth(this.player.hp);
+          this.hud.damageFlash();
+          if (died) this.onLocalDeath('Chính bạn', def);
+        }
+      }
+    }
+
+    if (this.mode === 'online') {
+      for (const f of this.remoteFighters.values()) {
+        if (!f.alive) continue;
+        const d = f.pos.distanceTo(pos);
+        if (d < def.blastRadius) {
+          const falloff = 1 - d / def.blastRadius;
+          this.damageFighter(f, def.blastDamage * falloff, { weapon: def });
+        }
+      }
+      return;
+    }
+
+    for (const bot of this.bots.bots) {
+      if (!bot.fighter.alive) continue;
+      const d = bot.fighter.pos.distanceTo(pos);
+      if (d < def.blastRadius) {
+        const falloff = 1 - d / def.blastRadius;
+        const died = bot.fighter.takeHit(def.blastDamage * falloff);
+        if (died) this.onBotKilled(bot, def, false);
+      }
+    }
+  }
+
+  onLocalFire(origin, dir, weaponId) {
+    if (this.mode === 'online' && this.network) {
+      this.network.sendFire(origin, dir, weaponId);
+    }
+  }
+
+  // ---------------------------------------------------------------- respawn
+
+  chooseSpawn() {
+    const threats = [];
+    for (const bot of this.bots.bots) if (bot.fighter.alive) threats.push(bot.fighter.pos);
+    for (const f of this.remoteFighters.values()) if (f.alive) threats.push(f.pos);
+    if (!threats.length) return this.world.randomSpawn(null, 0);
+    let best = null;
+    let bestScore = -1;
+    for (const spawn of this.world.spawns) {
+      let min = Infinity;
+      for (const t of threats) min = Math.min(min, spawn.pos.distanceTo(t));
+      if (min > bestScore) {
+        bestScore = min;
+        best = spawn;
+      }
+    }
+    return best;
+  }
+
+  respawnPlayer() {
+    const spawn = this.chooseSpawn();
+    this.player.spawn(spawn);
+    this.weapons.refillAll();
+    this.hud.showRespawn(false);
+    this.hud.setHealth(100);
+    this.hud.toast('Hồi sinh!', 1200);
+    if (this.mode === 'online' && this.network) {
+      this.network.sendRespawn();
+      this.network.sendState(this.player.char.pos, this.player.yaw, this.weapons.def.id, 100, true);
+    }
+  }
+
+  // ---------------------------------------------------------------- scoreboard
+
+  updateScoreboard() {
+    if (this.mode === 'online') {
+      const entries = this.netPlayers.map((p) => ({
+        name: p.id === this.selfId ? this.player.name : p.name,
+        kills: p.id === this.selfId ? this.player.kills : p.kills,
+        deaths: p.id === this.selfId ? this.player.deaths : p.deaths,
+      }));
+      this.hud.setScoreboard(entries, this.player.name);
+    } else {
+      const entries = [{ name: this.player.name, kills: this.player.kills, deaths: this.player.deaths }];
+      for (const bot of this.bots.bots) {
+        entries.push({ name: bot.fighter.name, kills: bot.kills, deaths: bot.deaths });
+      }
+      this.hud.setScoreboard(entries, this.player.name);
+    }
+  }
+
+  // ---------------------------------------------------------------- loop
+
+  loop() {
+    requestAnimationFrame(this.loop);
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.update(dt);
+    this.render();
+  }
+
+  update(dt) {
+    if (this.mode === 'menu') {
+      this.menuTime += dt;
+      const t = this.menuTime * 0.055;
+      const r = 40 + Math.sin(t * 0.7) * 4;
+      this.camera.position.set(Math.cos(t) * r, 15 + Math.sin(t * 1.3) * 1.5, Math.sin(t) * r);
+      this.camera.lookAt(0, 3.5, 0);
+      this.camera.fov = 68;
+      this.camera.updateProjectionMatrix();
+      this.effects.update(dt);
+      return;
+    }
+
+    if (!this.active) return;
+
+    if (this.paused) {
+      this.input.endFrame();
+      return;
+    }
+
+    this.matchTime += dt;
+
+    this.player.look(dt, this.input);
+    this.player.move(dt, this.input);
+    this.player.updateCamera(dt);
+    this.weapons.update(dt, this.input, this.player, this);
+
+    if (this.mode === 'solo') {
+      this.bots.update(dt, this.player);
+    } else {
+      for (const f of this.remoteFighters.values()) f.update(dt);
+    }
+
+    this.physics.step(dt);
+    this.effects.update(dt);
+
+    // Hồi sinh
+    if (!this.player.alive) {
+      this.respawnTimer -= dt;
+      this.hud.showRespawn(true, this.respawnTimer);
+      if (this.respawnTimer <= 0) this.respawnPlayer();
+    } else if (this.mode === 'solo' && this.player.hp <= 0) {
+      this.onLocalDeath('Vực thẳm', WEAPON_BY_ID.pistol);
+    }
+
+    // Đồng bộ mạng
+    if (this.mode === 'online' && this.network) {
+      this.stateAccum += dt;
+      if (this.stateAccum >= 1 / 15) {
+        this.stateAccum = 0;
+        this.network.sendState(
+          this.player.char.pos,
+          this.player.yaw,
+          this.weapons.def.id,
+          this.player.hp,
+          this.player.alive,
+        );
+      }
+    }
+
+    this.scoreboardTimer += dt;
+    if (this.scoreboardTimer > 1) {
+      this.scoreboardTimer = 0;
+      if (this.mode === 'solo') this.updateScoreboard();
+    }
+
+    this.hud.toggleScoreboard(this.input.isDown('Tab'));
+    this.hud.setHealth(this.player.alive ? this.player.hp : 0);
+    this.hud.setTimer(this.matchTime);
+
+    this.input.endFrame();
+  }
+
+  render() {
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+    if (this.active && !this.paused) {
+      this.renderer.clearDepth();
+      this.renderer.render(this.vmScene, this.weapons.vmCamera);
+    }
+  }
+}
+
+function hashCode(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (Math.imul(31, h) + str.charCodeAt(i)) | 0;
+  return h;
+}
