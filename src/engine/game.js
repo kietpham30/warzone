@@ -40,6 +40,7 @@ export class Game {
     this.hud = new HUD(hudContainer);
     this.initScene();
     this.input = new Input();
+    this.input.enabled = true;
     this.input.onLockChange = (locked) => {
       if (!locked && this.active && !this.paused && !this.suppressPause) this.pause();
     };
