@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WEAPONS, buildGunModel, HIP_POS, adsOffsetFor } from './weapons.js';
+import { WEAPONS, buildGunModel, HIP_POS } from './weapons.js';
 import { raycastAABB } from './collision.js';
 import { clamp, damp, lerp, rand } from '../util.js';
 
@@ -18,11 +18,19 @@ export class WeaponSystem {
     this.vmCamera = new THREE.PerspectiveCamera(55, 1, 0.01, 12);
 
     this.slots = WEAPONS.map((def) => {
-      const { group, muzzle } = buildGunModel(def);
+      const { group, muzzle, ads, parts } = buildGunModel(def);
       group.visible = false;
       group.matrixAutoUpdate = true;
       vmScene.add(group);
-      return { def, mag: def.magSize, reserve: def.reserveAmmo, group, muzzle };
+      return {
+        def,
+        mag: def.magSize,
+        reserve: def.reserveAmmo,
+        group,
+        muzzle,
+        ads,
+        parts,
+      };
     });
 
     this.slotIndex = 2;
@@ -33,6 +41,9 @@ export class WeaponSystem {
     this.reloadTimer = 0;
     this.adsProgress = 0;
     this.kick = 0;
+    this.partKick = 0;
+    this.inspecting = false;
+    this.inspectTime = 0;
     this.swayX = 0;
     this.swayY = 0;
     this.sprintPose = 0;
@@ -94,6 +105,8 @@ export class WeaponSystem {
     this.slotIndex = index;
     this.reloading = false;
     this.reloadTimer = 0;
+    this.inspecting = false;
+    this.inspectTime = 0;
     this.cooldown = Math.max(this.cooldown, 0.18);
     this.drawT = instant ? 1 : 0;
     for (let i = 0; i < this.slots.length; i++) {
@@ -120,6 +133,7 @@ export class WeaponSystem {
     if (this.reloading || slot.mag >= slot.def.magSize || slot.reserve <= 0) return;
     this.reloading = true;
     this.reloadTimer = 0;
+    this.inspecting = false;
     this.audio.reloadStart(slot.def);
   }
 
@@ -149,10 +163,25 @@ export class WeaponSystem {
       if (wheel !== 0) this.cycle(wheel);
       if (input.consumePress('KeyQ')) this.switchTo(this.lastSlot);
       if (input.consumePress('KeyR')) this.startReload();
+      if (
+        input.consumePress('KeyF') &&
+        !this.reloading &&
+        !this.inspecting &&
+        this.adsProgress < 0.2 &&
+        this.drawT > 0.9
+      ) {
+        this.inspecting = true;
+        this.inspectTime = 0;
+      }
     }
 
     // Ngắm
     const wantAds = alive && input.mouse.right && !this.reloading && !player.sprinting;
+    if (wantAds) this.inspecting = false;
+    if (this.inspecting) {
+      this.inspectTime += dt;
+      if (this.inspectTime >= 1.6 || this.reloading || !alive) this.inspecting = false;
+    }
     const adsTarget = wantAds ? 1 : 0;
     const adsSpeed = def.scope ? 7 : 13;
     this.adsProgress = damp(this.adsProgress, adsTarget, adsSpeed, dt);
@@ -197,7 +226,15 @@ export class WeaponSystem {
 
     // Hoạt ảnh
     this.kick = damp(this.kick, 0, 10, dt);
+    this.partKick = damp(this.partKick, 0, 24, dt);
     this.drawT = Math.min(1, this.drawT + dt / 0.24);
+    const part = this.current.parts;
+    if (part.slide) {
+      part.slide.mesh.position.z = part.slide.baseZ + this.partKick * part.slide.travel;
+    }
+    if (part.bolt) {
+      part.bolt.mesh.position.z = part.bolt.baseZ + this.partKick * part.bolt.travel;
+    }
     const swayTargetX = clamp(-player.mouseDX * MOUSE_SENS_MOVE * 2.4, -0.05, 0.05);
     const swayTargetY = clamp(player.mouseDY * MOUSE_SENS_MOVE * 2.0, -0.04, 0.04);
     this.swayX = damp(this.swayX, swayTargetX, 9, dt);
@@ -241,7 +278,7 @@ export class WeaponSystem {
     const g = slot.group;
 
     const hip = HIP_POS;
-    const ads = adsOffsetFor(def);
+    const ads = slot.ads;
     const a = this.adsProgress;
     const ease = a * a * (3 - 2 * a);
 
@@ -282,11 +319,26 @@ export class WeaponSystem {
     const drawDrop = (1 - this.drawT) * 0.22;
     py -= drawDrop + reloadDip;
 
+    // Soi súng: xoay nhẹ sang ngang rồi trả về
+    let inspectYaw = 0;
+    let inspectRoll = 0;
+    let inspectPitch = 0;
+    if (this.inspecting) {
+      const ip = clamp(this.inspectTime / 1.6, 0, 1);
+      const wave = Math.sin(ip * Math.PI);
+      inspectYaw = wave * 0.95;
+      inspectRoll = wave * 0.75;
+      inspectPitch = wave * 0.32;
+      px += wave * 0.045;
+      py += wave * 0.02;
+      pz += wave * 0.05;
+    }
+
     g.position.set(px, py, pz);
     g.rotation.set(
-      -0.02 - this.kick * 0.03 + this.sprintPose * 0.22 + this.swayY * 1.6 - reloadRot * 0.35,
-      -0.035 + this.swayX * 2.2,
-      -0.02 + this.sprintPose * 0.55 + reloadRot,
+      -0.02 - this.kick * 0.03 + this.sprintPose * 0.22 + this.swayY * 1.6 - reloadRot * 0.35 + inspectPitch,
+      -0.035 + this.swayX * 2.2 + inspectYaw,
+      -0.02 + this.sprintPose * 0.55 + reloadRot + inspectRoll,
     );
 
     // Ẩn súng khi đang soi kính ngắm
@@ -321,6 +373,8 @@ export class WeaponSystem {
     slot.mag -= 1;
     this.cooldown = 60 / def.rpm;
     this.kick = Math.min(1.6, this.kick + (def.recoil > 0.04 ? 1.3 : 0.75));
+    this.partKick = 1;
+    this.inspecting = false;
     this.flashTime = 0.05;
 
     const camera = player.camera;

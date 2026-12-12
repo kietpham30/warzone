@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { World, MAPS } from './world.js';
 import { MAP_IDS } from './maps.js';
 import { Effects } from './effects.js';
@@ -16,6 +22,48 @@ import { dataService } from '../supabase.js';
 import { clamp, rand, sanitizeName } from '../util.js';
 
 const RESPAWN_TIME = 3;
+
+const QUALITY = {
+  low: { ratio: 1, shadow: 1024, post: false, exposure: 1.02, bloom: 0, vignette: 0.22 },
+  medium: { ratio: 1.25, shadow: 2048, post: true, exposure: 1.02, bloom: 0.26, vignette: 0.26 },
+  high: { ratio: 1.6, shadow: 2048, post: true, exposure: 1.05, bloom: 0.38, vignette: 0.3 },
+  ultra: { ratio: 2, shadow: 4096, post: true, exposure: 1.06, bloom: 0.5, vignette: 0.34 },
+};
+
+const GRADE_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null },
+    vignette: { value: 0.3 },
+    saturation: { value: 1.07 },
+    contrast: { value: 1.025 },
+    lift: { value: new THREE.Vector3(0.004, 0.005, 0.009) },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float vignette;
+    uniform float saturation;
+    uniform float contrast;
+    uniform vec3 lift;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 c = tex.rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, saturation);
+      c = (c - 0.18) * contrast + 0.18;
+      c += lift;
+      float d = distance(vUv, vec2(0.5));
+      float v = smoothstep(0.36, 0.92, d);
+      c *= 1.0 - vignette * v;
+      gl_FragColor = vec4(c, tex.a);
+    }`,
+};
 
 export class Game {
   constructor({ canvas, hudContainer, audio, settings, callbacks = {} }) {
@@ -47,6 +95,7 @@ export class Game {
     this.initRenderer(canvas);
     this.hud = new HUD(hudContainer);
     this.initScene();
+    this.setupComposer();
     this.input = new Input();
     this.input.enabled = true;
     this.input.onLockChange = (locked) => {
@@ -57,6 +106,7 @@ export class Game {
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
+    this.setQuality(this.settings.graphics || 'high');
 
     this.clock = new THREE.Clock();
     this.loop = this.loop.bind(this);
@@ -71,8 +121,7 @@ export class Game {
       stencil: false,
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = true;    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -118,6 +167,15 @@ export class Game {
     rim.position.set(-2, 1, -1);
     vmLights.add(rim);
     this.vmScene.add(vmLights);
+
+    // Phản xạ môi trường (ảnh IBL) cho kim loại: nhẹ ở thế giới, rõ ở vũ khí.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    this.scene.environment = this.envTex;
+    this.scene.environmentIntensity = 0.32;
+    this.vmScene.environment = this.envTex;
+    this.vmScene.environmentIntensity = 0.95;
 
     this.weapons = new WeaponSystem({
       game: this,
@@ -172,12 +230,50 @@ export class Game {
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.weapons.vmCamera.aspect = w / h;
     this.weapons.vmCamera.updateProjectionMatrix();
+    if (this.composer) this.composer.setSize(w, h);
+  }
+
+  setupComposer() {
+    const size = new THREE.Vector2();
+    this.renderer.getDrawingBufferSize(size);
+    const composer = new EffectComposer(this.renderer);
+    const worldPass = new RenderPass(this.scene, this.camera);
+    const vmPass = new RenderPass(this.vmScene, this.weapons.vmCamera);
+    vmPass.clear = false;
+    vmPass.clearDepth = true;
+    vmPass.enabled = false;
+    const bloom = new UnrealBloomPass(size, 0.38, 0.55, 0.82);
+    const grade = new ShaderPass(GRADE_SHADER);
+    const output = new OutputPass();
+    composer.addPass(worldPass);
+    composer.addPass(vmPass);
+    composer.addPass(bloom);
+    composer.addPass(grade);
+    composer.addPass(output);
+    this.composer = composer;
+    this.vmPass = vmPass;
+    this.bloomPass = bloom;
+    this.gradePass = grade;
+    this.useComposer = true;
+  }
+
+  setQuality(quality) {
+    const q = QUALITY[quality] ? quality : 'high';
+    const cfg = QUALITY[q];
+    this.quality = q;
+    this.settings.graphics = q;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.ratio));
+    this.renderer.toneMappingExposure = cfg.exposure;
+    this.useComposer = cfg.post;
+    if (this.bloomPass) this.bloomPass.strength = cfg.bloom;
+    if (this.gradePass) this.gradePass.uniforms.vignette.value = cfg.vignette;
+    for (const world of Object.values(this.worlds)) world.setShadowQuality(cfg.shadow);
+    this.resize();
   }
 
   // ---------------------------------------------------------------- modes
@@ -919,6 +1015,11 @@ export class Game {
   }
 
   render() {
+    if (this.useComposer && this.composer) {
+      this.vmPass.enabled = this.active && !this.paused;
+      this.composer.render();
+      return;
+    }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     if (this.active && !this.paused) {

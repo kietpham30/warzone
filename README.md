@@ -12,7 +12,9 @@ Supabase (không cấu hình vẫn có bảng xếp hạng lưu trên máy).
 - Bản đồ: **Tổ hợp Công nghiệp** (container, giàn thép), **Căn cứ Sa mạc** (tháp canh,
   sân mở), **Chiến khu Đô thị** (nhà 2 tầng, mái bằng leo được, hẻm hẹp).
 - Điều khiển: WASD di chuyển, Shift chạy, Ctrl/C ngồi, **Ctrl khi đang chạy = trượt**,
-  Space nhảy, chuột trái bắn, chuột phải ngắm, R nạp, 1–7/Q/lăn chuột đổi súng.
+  Space nhảy, chuột trái bắn, chuột phải ngắm, R nạp, **F soi súng**, 1–7/Q/lăn chuột đổi súng.
+- Đồ họa PBR + phản xạ môi trường, bloom và vignette; chọn **Thấp / Trung bình / Cao / Cực cao**
+  trong Cài đặt (bóng đổ, độ phân giải và hậu kỳ thay đổi theo).
 
 ## Yêu cầu
 - Node.js 18+ (https://nodejs.org)

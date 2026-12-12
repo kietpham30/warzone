@@ -178,131 +178,253 @@ export const WEAPONS = [
 export const WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
 
 const MAT_CACHE = new Map();
-function mat(color, metalness = 0.6, roughness = 0.5) {
+function mat(color, metalness = 0.7, roughness = 0.45) {
   const key = `${color}-${metalness}-${roughness}`;
   if (!MAT_CACHE.has(key)) {
     MAT_CACHE.set(
       key,
-      new THREE.MeshStandardMaterial({ color, metalness, roughness }),
+      new THREE.MeshStandardMaterial({ color, metalness, roughness, envMapIntensity: 1.25 }),
     );
   }
   return MAT_CACHE.get(key);
 }
 
-function box(w, h, d, color, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+function box(parent, w, h, d, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
   m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  parent.add(m);
   return m;
 }
 
-/** Dựng súng góc nhìn thứ nhất từ hộp và trụ — đủ chi tiết để nhận diện từng loại. */
+function cyl(parent, rTop, rBottom, h, material, x = 0, y = 0, z = 0, axis = 'z', seg = 14) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, h, seg), material);
+  if (axis === 'z') m.rotation.x = Math.PI / 2;
+  else if (axis === 'x') m.rotation.z = Math.PI / 2;
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+
+/**
+ * Dựng súng góc nhìn thứ nhất với thân máy, ốp tay, báng, ống ngắm và
+ * chi tiết nhỏ (ray, cửa thoát vỏ, cò, tay cầm găng). Mỗi loại có bố cục
+ * riêng để nhận diện ngay từ góc nhìn thứ nhất.
+ */
 export function buildGunModel(def) {
   const g = new THREE.Group();
   const s = def.model;
+  const id = def.id;
   const bodyLen = s.len * 0.55;
   const bodyZ = -bodyLen * 0.5 - 0.04;
+  const frontZ = bodyZ - bodyLen / 2;
+  const barrelLen = s.len * 0.46;
+  const brakeLen = id === 'pistol' ? 0 : 0.055;
+  const muzzleZ = frontZ - barrelLen - brakeLen - 0.012;
 
-  const receiver = box(s.w, s.h, bodyLen, s.color, 0, 0, bodyZ);
-  g.add(receiver);
+  const metal = mat(s.color, 0.84, 0.36);
+  const accentMetal = mat(s.accent, 0.9, 0.3);
+  const darkSteel = mat(0x16191c, 0.88, 0.4);
+  const poly = mat(0x191d20, 0.12, 0.8);
+  const woodMat = mat(0x6b4527, 0.03, 0.62);
+  const glove = mat(0x2d2b27, 0.02, 0.92);
 
-  const topRail = box(s.w * 0.55, 0.014, bodyLen * 0.9, 0x111417, 0, s.h / 2 + 0.006, bodyZ);
-  g.add(topRail);
+  // Thân máy hai tầng
+  box(g, s.w, s.h * 0.68, bodyLen, metal, 0, -s.h * 0.16, bodyZ);
+  const upper = box(g, s.w * 0.95, s.h * 0.56, bodyLen * 0.97, metal, 0, s.h * 0.15, bodyZ);
 
-  const barrelLen = s.len * 0.48;
-  const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.012, 0.012, barrelLen, 10),
-    mat(s.accent, 0.85, 0.35),
-  );
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, s.h * 0.16, bodyZ - bodyLen / 2 - barrelLen / 2 + 0.02);
-  g.add(barrel);
+  // Ray trên nắp máy
+  const railY = s.h / 2 + 0.008;
+  box(g, s.w * 0.52, 0.012, bodyLen * 0.86, darkSteel, 0, railY, bodyZ);
+  for (let i = 0; i < 7; i++) {
+    const z = bodyZ - bodyLen * 0.38 + (i / 6) * bodyLen * 0.76;
+    box(g, s.w * 0.56, 0.009, 0.016, darkSteel, 0, railY + 0.011, z);
+  }
 
-  // Lòng bàn tay / báng súng
+  // Nòng + đầu nòng
+  const barrelR = id === 'sniper' ? 0.0145 : id === 'lmg' ? 0.016 : 0.012;
+  cyl(g, barrelR, barrelR, barrelLen, accentMetal, 0, s.h * 0.1, frontZ - barrelLen / 2);
+  if (brakeLen > 0) {
+    cyl(g, barrelR * 1.62, barrelR * 1.62, brakeLen, darkSteel, 0, s.h * 0.1, frontZ - barrelLen - brakeLen / 2);
+    cyl(g, barrelR * 1.78, barrelR * 1.78, 0.012, accentMetal, 0, s.h * 0.1, frontZ - barrelLen - brakeLen + 0.01);
+  }
+
+  // Ống tiếp đạn của shotgun + khóa gas
+  if (id === 'shotgun') {
+    cyl(g, 0.014, 0.014, barrelLen * 0.82, darkSteel, 0, -0.014, frontZ - barrelLen * 0.4);
+  }
+  if (id === 'rifle' || id === 'lmg') {
+    box(g, s.w * 0.5, 0.03, 0.05, darkSteel, 0, s.h * 0.1 + 0.028, frontZ - barrelLen * 0.62);
+  }
+
+  // Ốp lót tay và ray phụ
+  if (id !== 'pistol' && id !== 'launcher') {
+    const hgLen = barrelLen * 0.52;
+    const hgZ = frontZ - hgLen * 0.42;
+    box(g, s.w * 0.8, s.h * 0.46, hgLen, s.wood ? woodMat : poly, 0, s.h * 0.02, hgZ);
+    for (let i = 0; i < 3; i++) {
+      box(g, s.w * 0.86, 0.012, 0.026, darkSteel, 0, s.h * 0.02 + s.h * 0.235, hgZ - hgLen * 0.32 + i * hgLen * 0.32);
+    }
+  }
+
+  // Báng súng: ống đệm + báng + đệm vai
   if (s.stock) {
-    g.add(box(s.w * 0.8, s.h * 0.85, s.len * 0.22, s.wood ? 0x6b4a2f : s.color, 0, -0.02, bodyLen * 0.55));
+    const tubeLen = s.len * 0.12;
+    const stockMat = s.wood ? woodMat : poly;
+    cyl(g, 0.018, 0.018, tubeLen, darkSteel, 0, s.h * 0.02, bodyZ + bodyLen / 2 + tubeLen / 2);
+    const stockZ = bodyZ + bodyLen / 2 + tubeLen + s.len * 0.075;
+    box(g, s.w * 0.82, s.h * 0.92, s.len * 0.17, stockMat, 0, -s.h * 0.06, stockZ);
+    box(g, s.w * 0.86, s.h * 0.3, 0.028, darkSteel, 0, -s.h * 0.05, stockZ + s.len * 0.085);
+    box(g, s.w * 0.55, 0.03, s.len * 0.05, stockMat, 0, s.h * 0.22, stockZ - s.len * 0.03);
   }
 
+  // Tay cầm, cò và vành bảo vệ cò
+  box(g, 0.036, 0.115, 0.055, poly, 0, -s.h * 0.62, bodyZ + bodyLen * 0.3, -0.32);
+  box(g, 0.014, 0.028, 0.014, darkSteel, 0, -s.h * 0.54, bodyZ + bodyLen * 0.1);
+  box(g, 0.014, 0.012, 0.07, darkSteel, 0, -s.h * 0.62, bodyZ + bodyLen * 0.16);
+
+  // Hộp đạn theo từng loại
   if (s.mag === 'pistol') {
-    g.add(box(0.028, 0.1, 0.036, 0x171a1d, 0, -0.085, bodyZ + 0.02));
+    box(g, 0.03, 0.014, 0.04, darkSteel, 0, -s.h * 0.7 - 0.055, bodyZ + bodyLen * 0.3, -0.32);
   } else if (s.mag === 'smg') {
-    g.add(box(0.034, 0.16, 0.05, 0x1b1f23, 0, -0.12, bodyZ + 0.03));
+    box(g, 0.036, 0.16, 0.05, poly, 0, -s.h * 0.55, bodyZ + bodyLen * 0.08);
+    box(g, 0.04, 0.012, 0.056, darkSteel, 0, -s.h * 0.55 - 0.078, bodyZ + bodyLen * 0.08);
   } else if (s.mag === 'rifle') {
-    const m = box(0.04, 0.19, 0.075, 0x2a2320, 0, -0.14, bodyZ + 0.04);
-    m.rotation.x = 0.18;
-    g.add(m);
+    box(g, 0.042, 0.11, 0.072, poly, 0, -s.h * 0.55, bodyZ + bodyLen * 0.08, 0.22);
+    box(g, 0.04, 0.1, 0.066, poly, 0, -s.h * 0.55 - 0.1, bodyZ + bodyLen * 0.11, 0.45);
   } else if (s.mag === 'sniper') {
-    g.add(box(0.032, 0.09, 0.05, 0x171c1a, 0, -0.095, bodyZ + 0.05));
+    box(g, 0.034, 0.09, 0.052, darkSteel, 0, -s.h * 0.55, bodyZ + bodyLen * 0.08);
+    box(g, 0.04, 0.01, 0.06, accentMetal, 0, -s.h * 0.55 - 0.05, bodyZ + bodyLen * 0.08);
   } else if (s.mag === 'lmg') {
-    g.add(box(0.075, 0.115, 0.1, 0x232a23, 0, -0.11, bodyZ + 0.04));
+    box(g, 0.09, 0.115, 0.125, poly, 0, -s.h * 0.5, bodyZ + bodyLen * 0.02);
+    box(g, 0.012, 0.05, 0.1, accentMetal, 0, -s.h * 0.42, bodyZ + bodyLen * 0.12, 0.35);
   }
 
-  // Ống phóng lựu
+  // Cửa thoát vỏ, tay kéo khóa nòng, cần chọn chế độ bắn
+  box(g, 0.004, 0.02, 0.06, darkSteel, s.w / 2 + 0.002, s.h * 0.12, bodyZ + bodyLen * 0.12);
+  box(g, 0.01, 0.014, 0.05, accentMetal, -s.w / 2 - 0.007, s.h * 0.17, bodyZ + bodyLen * 0.3);
+  cyl(g, 0.011, 0.011, 0.012, darkSteel, -s.w / 2 - 0.006, -s.h * 0.12, bodyZ + bodyLen * 0.22, 'x', 10);
+
+  // Ống phóng lựu: nòng dày + ổ đạn
   if (s.drum) {
-    const drum = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.055, 0.055, 0.06, 14),
-      mat(0x3a4438, 0.5, 0.6),
-    );
+    cyl(g, 0.046, 0.046, s.len * 0.55, accentMetal, 0, s.h * 0.05, frontZ - s.len * 0.26);
+    const drum = cyl(g, 0.055, 0.055, 0.07, poly, 0, -s.h * 0.16, bodyZ + bodyLen * 0.05, 'x', 16);
     drum.rotation.z = Math.PI / 2;
-    drum.position.set(0, -0.02, bodyZ + 0.02);
-    g.add(drum);
+    box(g, 0.032, 0.1, 0.045, poly, 0, -s.h * 0.5, frontZ - bodyLen * 0.3, -0.1);
   }
 
-  // Tay cầm
-  const grip = box(0.034, 0.1, 0.045, 0x14171a, 0, -0.075, bodyZ + 0.15);
-  grip.rotation.x = -0.3;
-  g.add(grip);
+  // Bipod gập (LMG, sniper)
+  if (id === 'lmg' || id === 'sniper') {
+    for (const sx of [-1, 1]) {
+      box(g, 0.008, 0.008, 0.16, darkSteel, sx * 0.03, -s.h * 0.28, frontZ - barrelLen * 0.38, 0.5);
+    }
+  }
 
-  if (def.id !== 'pistol') {
-    g.add(box(0.045, 0.04, 0.06, 0x14171a, 0, -0.055, bodyZ - bodyLen * 0.28));
+  // Khóa nòng sniper
+  let bolt = null;
+  if (id === 'sniper') {
+    bolt = cyl(g, 0.008, 0.008, 0.07, darkSteel, s.w / 2 + 0.02, s.h * 0.12, bodyZ + bodyLen * 0.34, 'x', 8);
+    cyl(g, 0.012, 0.012, 0.014, accentMetal, s.w / 2 + 0.052, s.h * 0.12, bodyZ + bodyLen * 0.34, 'x', 8);
   }
 
   // Kính ngắm
+  let sightY;
   if (s.scope) {
-    const scope = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.026, 0.026, s.len * 0.42, 12),
-      mat(0x0e1412, 0.8, 0.3),
-    );
-    scope.rotation.x = Math.PI / 2;
-    scope.position.set(0, s.h / 2 + 0.075, bodyZ + 0.03);
-    g.add(scope);
+    sightY = railY + 0.088;
+    const scopeLen = s.len * 0.4;
+    const scopeZ = bodyZ - s.len * 0.02;
+    cyl(g, 0.034, 0.034, scopeLen, darkSteel, 0, sightY, scopeZ, 'z', 18);
+    cyl(g, 0.043, 0.035, 0.06, darkSteel, 0, sightY, scopeZ - scopeLen / 2 - 0.02, 'z', 18);
+    cyl(g, 0.037, 0.037, 0.05, darkSteel, 0, sightY, scopeZ + scopeLen / 2 + 0.014, 'z', 18);
+    box(g, 0.03, 0.045, 0.05, darkSteel, 0, railY + 0.028, scopeZ - 0.07);
+    box(g, 0.03, 0.045, 0.05, darkSteel, 0, railY + 0.028, scopeZ + 0.07);
+    cyl(g, 0.015, 0.015, 0.032, accentMetal, 0, sightY + 0.04, scopeZ, 'y', 12);
+    cyl(g, 0.012, 0.012, 0.028, accentMetal, 0.038, sightY, scopeZ, 'x', 12);
     const lens = new THREE.Mesh(
-      new THREE.CircleGeometry(0.024, 14),
-      new THREE.MeshBasicMaterial({ color: 0x6fb6ff, transparent: true, opacity: 0.55 }),
+      new THREE.CircleGeometry(0.031, 20),
+      new THREE.MeshStandardMaterial({
+        color: 0x1a2a33,
+        emissive: 0x2a6cff,
+        emissiveIntensity: 0.55,
+        metalness: 1,
+        roughness: 0.05,
+      }),
     );
-    lens.position.set(0, s.h / 2 + 0.075, bodyZ + 0.03 - s.len * 0.21 - 0.001);
-    lens.rotation.y = Math.PI;
+    lens.position.set(0, sightY, scopeZ + scopeLen / 2 + 0.04);
     g.add(lens);
-  } else if (def.id !== 'launcher') {
-    g.add(box(0.018, 0.022, 0.05, 0x111417, 0, s.h / 2 + 0.03, bodyZ + 0.08));
+  } else if (id === 'rifle' || id === 'smg' || id === 'lmg') {
+    // Red dot sight
+    sightY = railY + 0.062;
+    const dotZ = bodyZ + bodyLen * 0.16;
+    box(g, 0.032, 0.024, 0.085, darkSteel, 0, railY + 0.014, dotZ);
+    cyl(g, 0.022, 0.022, 0.058, darkSteel, 0, sightY, dotZ, 'z', 16);
+    for (const sx of [-1, 1]) {
+      box(g, 0.007, 0.05, 0.062, darkSteel, sx * 0.026, sightY, dotZ);
+    }
+    const lens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.019, 16),
+      new THREE.MeshStandardMaterial({
+        color: 0x0a1410,
+        emissive: 0x3dff88,
+        emissiveIntensity: 0.8,
+        metalness: 1,
+        roughness: 0.05,
+      }),
+    );
+    lens.position.set(0, sightY, dotZ + 0.0295);
+    g.add(lens);
+    const dot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0035, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xff3b30 }),
+    );
+    dot.position.set(0, sightY + 0.004, dotZ + 0.02);
+    g.add(dot);
+  } else {
+    // Điểm ruồi / thước ngắm sắt
+    sightY = railY + 0.014;
+    if (id !== 'launcher') {
+      box(g, 0.006, 0.03, 0.008, darkSteel, 0, railY + 0.02, frontZ - barrelLen * 0.92);
+      box(g, 0.006, 0.026, 0.008, darkSteel, 0, railY + 0.018, bodyZ + bodyLen * 0.34);
+      box(g, 0.022, 0.006, 0.008, darkSteel, 0, railY + 0.028, bodyZ + bodyLen * 0.34);
+    }
+    if (id === 'pistol') {
+      for (let i = 0; i < 4; i++) {
+        box(g, 0.002, 0.03, 0.008, darkSteel, s.w / 2 + 0.001, -s.h * 0.02, bodyZ + bodyLen * 0.18 + i * 0.028);
+      }
+    }
   }
 
-  // Bàn tay găng chiến thuật
-  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x2c2a26, roughness: 0.9 });
-  const handR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.055, 0.09), gloveMat);
-  handR.position.set(0.005, -0.085, bodyZ + 0.16);
-  handR.rotation.x = -0.25;
-  g.add(handR);
+  // Găng tay chiến thuật: tay phải ở cò, tay trái đỡ ốp lót
+  const handR = box(g, 0.048, 0.062, 0.078, glove, 0.004, -s.h * 0.6, bodyZ + bodyLen * 0.32, -0.3);
+  for (let i = 0; i < 3; i++) {
+    box(g, 0.05, 0.013, 0.02, glove, 0.004, handR.position.y + 0.012 - i * 0.016, handR.position.z - 0.035, -0.2);
+  }
+  box(g, 0.012, 0.035, 0.02, glove, 0.03, handR.position.y + 0.02, handR.position.z + 0.01, 0.2);
+  if (id !== 'pistol') {
+    box(g, 0.046, 0.05, 0.075, glove, 0, -s.h * 0.26, frontZ - barrelLen * 0.36, 0.18);
+    box(g, 0.012, 0.03, 0.028, glove, 0.028, -s.h * 0.2, frontZ - barrelLen * 0.36, 0.1);
+  }
 
-  if (def.id !== 'pistol') {
-    const handL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.08), gloveMat);
-    handL.position.set(0, -0.075, bodyZ - bodyLen * 0.32);
-    handL.rotation.x = 0.15;
-    g.add(handL);
+  // Thanh ray phía sau (che bớt khoảng trống giữa báng và thân)
+  if (s.stock) {
+    box(g, 0.02, 0.02, s.len * 0.1, darkSteel, 0, -s.h * 0.28, bodyZ + bodyLen * 0.48);
   }
 
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, s.h * 0.16, bodyZ - bodyLen / 2 - barrelLen + 0.02);
+  muzzle.position.set(0, s.h * 0.1, muzzleZ);
   g.add(muzzle);
 
-  return { group: g, muzzle };
+  const parts = {};
+  if (id === 'pistol') {
+    parts.slide = { mesh: upper, baseZ: upper.position.z, travel: 0.04 };
+  }
+  if (bolt) parts.bolt = { mesh: bolt, baseZ: bolt.position.z, travel: 0.028 };
+
+  const ads = new THREE.Vector3(0, -sightY, s.scope ? -0.3 : -0.35);
+  return { group: g, muzzle, ads, parts };
 }
 
 export const HIP_POS = new THREE.Vector3(0.27, -0.235, -0.48);
-export const ADS_POS = new THREE.Vector3(0, -0.105, -0.36);
-
-export function adsOffsetFor(def) {
-  if (def.scope) return new THREE.Vector3(0, -0.075, -0.3);
-  return ADS_POS.clone();
-}
+export const ADS_POS = new THREE.Vector3(0, -0.11, -0.35);
 
 export const RECOIL_DEG = deg(1);

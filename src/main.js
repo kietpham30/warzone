@@ -14,6 +14,7 @@ const DEFAULTS = {
   volume: 0.7,
   music: 0.3,
   shake: true,
+  graphics: 'high',
   difficulty: 'normal',
   map: 'industrial',
   mode: 'practice',
@@ -265,6 +266,8 @@ function syncSettingsUI() {
   $('#settings-vol').value = Math.round(settings.volume * 100);
   $('#settings-music').value = Math.round((settings.music ?? 0.3) * 100);
   $('#settings-shake').checked = settings.shake;
+  if (!['low', 'medium', 'high', 'ultra'].includes(settings.graphics)) settings.graphics = 'high';
+  $('#settings-graphics').value = settings.graphics;
   $('#sens-out').textContent = Number(settings.sensitivity).toFixed(2);
   $('#vol-out').textContent = Math.round(settings.volume * 100);
   $('#music-out').textContent = Math.round((settings.music ?? 0.3) * 100);
@@ -275,6 +278,7 @@ function syncSettingsUI() {
     game.player.sensitivity = settings.sensitivity;
     game.player.shakeEnabled = settings.shake;
   }
+  if (game) game.setQuality(settings.graphics);
 }
 
 const DIFFICULTY_KEYS = ['easy', 'normal', 'hard'];
@@ -326,6 +330,12 @@ $('#settings-music').addEventListener('input', (e) => {
   settings.music = Number(e.target.value) / 100;
   $('#music-out').textContent = Math.round(settings.music * 100);
   audio.setMusicVolume(settings.music);
+  persistSettings();
+});
+
+$('#settings-graphics').addEventListener('change', (e) => {
+  settings.graphics = e.target.value;
+  game.setQuality(settings.graphics);
   persistSettings();
 });
 
