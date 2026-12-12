@@ -288,7 +288,7 @@ export class BombSystem {
   finishMatch() {
     this.status = 'done';
     this.matchWin = this.attackerWins > this.defenderWins;
-    this.matchResult = `${this.matchWin ? 'BOM PHÁ HỦY' : 'BOT GỠ BOM'} · ${this.attackerWins}–${this.defenderWins}`;
+    this.matchResult = `${this.matchWin ? 'BOM PHÁ HỦY' : 'BOT PHÒNG THỦ THẮNG'} · ${this.attackerWins}–${this.defenderWins}`;
     this.hud.setBombPrompt('');
     this.hud.setBombBanner('');
     this.hud.setTimerTone('');
