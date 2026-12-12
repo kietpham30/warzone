@@ -1,7 +1,6 @@
 /**
- * Luật chơi cho chế độ đấu bot. Chỉ những chế độ có luật hoàn chỉnh mới
- * được mở trong menu: Luyện tập (vô hạn), FFA (5 phút / 30 mạng) và
- * Gun Game (mỗi mạng lên một cấp súng, 7 mạng để thắng).
+ * Luật chơi cho chế độ đấu bot: Luyện tập (vô hạn), Đặt bom (4 hiệp thắng),
+ * FFA (5 phút / 30 mạng) và Gun Game (mỗi mạng lên một cấp súng).
  */
 export const MODES = {
   practice: {
@@ -13,6 +12,23 @@ export const MODES = {
     scoreLimit: 0,
     bots: 6,
     weaponFree: true,
+  },
+  bomb: {
+    id: 'bomb',
+    name: 'ĐẶT BOM',
+    tag: 'Bomb Defusal',
+    desc: 'Bạn tấn công: tìm điểm A/B, giữ E đặt bom rồi bảo vệ nó 40 giây. Bot sẽ gỡ bom. Thắng 4 hiệp.',
+    duration: 0,
+    scoreLimit: 0,
+    bots: 5,
+    weaponFree: true,
+    bomb: true,
+    roundTime: 100,
+    bombTime: 40,
+    plantTime: 3.2,
+    defuseTime: 9,
+    roundWins: 4,
+    intermission: 4,
   },
   ffa: {
     id: 'ffa',
@@ -37,7 +53,7 @@ export const MODES = {
   },
 };
 
-export const MODE_IDS = ['practice', 'ffa', 'gungame'];
+export const MODE_IDS = ['practice', 'bomb', 'ffa', 'gungame'];
 
 export function getMode(id) {
   return MODES[id] || MODES.ffa;

@@ -529,6 +529,40 @@ html, body {
   z-index: 22;
 }
 
+.hud-topleft .timer.danger { color: #ff5f66; text-shadow: 0 0 14px rgba(255, 59, 48, 0.55); }
+.hud-topleft .timer.plant { color: #ffcf6b; }
+
+#bomb-banner {
+  position: absolute; top: 74px; left: 50%; transform: translateX(-50%);
+  padding: 8px 18px; font-size: 14px; font-weight: 700; letter-spacing: 2.2px;
+  text-transform: uppercase; white-space: nowrap; opacity: 0;
+  background: rgba(8, 12, 16, 0.86); border: 1px solid rgba(255, 207, 107, 0.45);
+  color: #ffcf6b; transition: opacity 0.2s; z-index: 21;
+}
+#bomb-banner.active { opacity: 1; }
+#bomb-banner.danger { border-color: rgba(255, 80, 80, 0.6); color: #ff7373; }
+#bomb-banner.ok { border-color: rgba(110, 255, 160, 0.55); color: #7dffb0; }
+
+#bomb-prompt {
+  position: absolute; left: 50%; bottom: 176px; transform: translateX(-50%);
+  min-width: 290px; padding: 9px 16px 11px; display: none; text-align: center;
+  background: rgba(8, 12, 16, 0.84); border: 1px solid var(--line);
+  z-index: 21;
+}
+#bomb-prompt.active { display: block; }
+#bomb-prompt b {
+  display: block; font-size: 13px; font-weight: 700; letter-spacing: 2px;
+  text-transform: uppercase; color: var(--accent-2);
+}
+#bomb-prompt .bomb-bar {
+  margin-top: 7px; height: 6px; background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+#bomb-prompt .bomb-bar i {
+  display: block; height: 100%; width: 0%; background: #ffcf6b;
+  transition: width 0.08s linear;
+}
+
 #scope-overlay {
   position: absolute; inset: 0; pointer-events: none; display: none;
   background: radial-gradient(circle at center, transparent 27%, rgba(0, 0, 0, 0.98) 27.5%);

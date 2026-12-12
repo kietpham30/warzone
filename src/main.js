@@ -286,9 +286,15 @@ function showResults(stats) {
   const title = $('#res-title');
   title.textContent = win ? 'CHIẾN THẮNG' : 'THẤT BẠI';
   title.classList.toggle('win', win);
-  $('#res-outcome').textContent = stats.reason === 'time' ? 'HẾT GIỜ' : 'KẾT THÚC TRẬN';
-  $('#res-summary').textContent =
-    `${stats.modeName} · ${stats.mapName} · Hạng ${stats.placement}/${stats.board.length}`;
+  if (stats.mode === 'bomb') {
+    $('#res-outcome').textContent = stats.bombResult || 'KẾT THÚC TRẬN';
+    $('#res-summary').textContent =
+      `${stats.modeName} · ${stats.mapName} · BẠN ${stats.teamScore}–${stats.oppScore} BOT`;
+  } else {
+    $('#res-outcome').textContent = stats.reason === 'time' ? 'HẾT GIỜ' : 'KẾT THÚC TRẬN';
+    $('#res-summary').textContent =
+      `${stats.modeName} · ${stats.mapName} · Hạng ${stats.placement}/${stats.board.length}`;
+  }
   $('#res-kills').textContent = String(stats.kills);
   $('#res-deaths').textContent = String(stats.deaths);
   $('#res-kd').textContent = (stats.kills / Math.max(1, stats.deaths)).toFixed(2);

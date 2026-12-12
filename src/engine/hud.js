@@ -43,6 +43,12 @@ const HUD_HTML = `
   <div id="scope-overlay"><div class="scope-dot"></div></div>
   <div id="flash-overlay"></div>
 
+  <div id="bomb-banner"></div>
+  <div id="bomb-prompt">
+    <b id="bomb-prompt-text"></b>
+    <div class="bomb-bar"><i id="bomb-bar-fill"></i></div>
+  </div>
+
   <div class="respawn-msg" id="respawn-msg">
     <h3>BẠN ĐÃ BỊ HẠ</h3>
     <p id="respawn-count">Hồi sinh sau 3…</p>
@@ -93,6 +99,10 @@ export class HUD {
     this.toastEl = container.querySelector('#toast');
     this.flashEl = container.querySelector('#flash-overlay');
     this.flashTimer = null;
+    this.bombBanner = container.querySelector('#bomb-banner');
+    this.bombPrompt = container.querySelector('#bomb-prompt');
+    this.bombPromptText = container.querySelector('#bomb-prompt-text');
+    this.bombBarFill = container.querySelector('#bomb-bar-fill');
     this.slotEls = [];
     this.equipEls = {};
     this.lastHp = -1;
@@ -231,6 +241,26 @@ export class HUD {
       el.style.transition = `opacity ${seconds}s ease-out`;
       el.style.opacity = '0';
     }, 70);
+  }
+
+  setBombBanner(text = '', tone = '') {
+    if (!this.bombBanner) return;
+    this.bombBanner.textContent = text;
+    this.bombBanner.className = text ? `active ${tone}` : '';
+  }
+
+  setBombPrompt(text = '', progress = null) {
+    if (!this.bombPrompt) return;
+    this.bombPrompt.classList.toggle('active', Boolean(text));
+    if (!text) return;
+    this.bombPromptText.textContent = text;
+    const showBar = progress !== null;
+    this.bombBarFill.parentElement.style.display = showBar ? '' : 'none';
+    if (showBar) this.bombBarFill.style.width = `${clamp(progress, 0, 1) * 100}%`;
+  }
+
+  setTimerTone(tone = '') {
+    if (this.timerEl) this.timerEl.className = `timer ${tone}`;
   }
 
   showRespawn(show, seconds = 0) {

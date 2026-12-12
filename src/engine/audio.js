@@ -228,6 +228,18 @@ export class AudioEngine {
     this.tone({ freq: 90, dur: 0.7, gain: 0.4 * atten, type: 'sine', pan, delay: 0.02 });
   }
 
+  /** Tiếng bíp của bom C4; fast dùng khi còn dưới 10 giây. */
+  bombBeep({ fast = false, pan = 0 } = {}) {
+    if (!this.ctx) return;
+    this.tone({ freq: fast ? 1900 : 1450, dur: 0.07, gain: fast ? 0.14 : 0.1, type: 'square', pan });
+    if (fast) this.tone({ freq: 1250, dur: 0.05, gain: 0.06, type: 'square', pan, delay: 0.09 });
+  }
+
+  bombDefuseTick() {
+    this.noise({ dur: 0.05, gain: 0.1, freq: 2600, q: 2.2 });
+    this.tone({ freq: 640, dur: 0.05, gain: 0.05, type: 'triangle' });
+  }
+
   smokePop({ pan = 0 } = {}) {
     if (!this.ctx) return;
     this.noise({ dur: 0.4, gain: 0.4, freq: 800, q: 0.6, type: 'lowpass', pan });

@@ -50,6 +50,35 @@ function signTexture(text, bg, fg) {
   return tex;
 }
 
+const SITE_CACHE = new Map();
+function bombSiteTexture(label, color) {
+  const key = `${label}|${color}`;
+  if (SITE_CACHE.has(key)) return SITE_CACHE.get(key);
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d');
+  const css = `#${new THREE.Color(color).getHexString()}`;
+  ctx.clearRect(0, 0, 512, 512);
+  ctx.strokeStyle = css;
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(256, 256, 222, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = css;
+  ctx.font = 'bold 300px "Arial Black", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 256, 236);
+  ctx.font = 'bold 40px Arial, sans-serif';
+  ctx.letterSpacing = '6px';
+  ctx.fillText('BOMB SITE', 256, 430);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  SITE_CACHE.set(key, tex);
+  return tex;
+}
+
 function canvasTexture(size, draw, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
   c.width = size;
@@ -495,7 +524,39 @@ function makeMaterials(mapId) {
     }),
   };
 
-  if (mapId === 'desert') {
+  if (mapId === 'harbor') {
+    return {
+      ...common,
+      concrete: new THREE.MeshStandardMaterial({
+        map: texConcrete,
+        bumpMap: bumpConcrete,
+        bumpScale: 0.05,
+        roughness: 0.9,
+        metalness: 0.08,
+        color: 0x93a4ad,
+        envMapIntensity: 0.4,
+      }),
+      concreteDark: new THREE.MeshStandardMaterial({
+        map: texConcrete,
+        bumpMap: bumpConcrete,
+        bumpScale: 0.045,
+        roughness: 0.88,
+        metalness: 0.1,
+        color: 0x667780,
+        envMapIntensity: 0.4,
+      }),
+      asphalt: new THREE.MeshStandardMaterial({
+        map: cachedTex('asphalt', asphaltTexture),
+        bumpMap: bumpAsphalt,
+        bumpScale: 0.04,
+        roughness: 0.94,
+        metalness: 0.05,
+        envMapIntensity: 0.3,
+      }),
+    };
+  }
+
+  if (mapId === 'desert' || mapId === 'fortress') {
     const sandstone = new THREE.MeshStandardMaterial({
       map: texConcrete,
       bumpMap: bumpConcrete,
@@ -616,6 +677,12 @@ export class World {
     this.boxMeshes = [];
     this.spawns = [];
     this.patrol = [];
+    this.bombSites = [];
+    this.bombSiteGroup = new THREE.Group();
+    this.bombSiteGroup.visible = false;
+    this.group.add(this.bombSiteGroup);
+    this.attackerSpawns = [];
+    this.defenderSpawns = [];
     this.lights = [];
     this.materials = makeMaterials(this.mapId);
 
@@ -677,6 +744,55 @@ export class World {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color }));
     mesh.position.set(x, y, z);
     this.group.add(mesh);
+  }
+
+  /** Vẽ vòng sơn + chữ A/B + cột sáng đánh dấu điểm đặt bom. */
+  addBombSite(id, x, z, radius = 3.6, color = 0xffb347) {
+    const site = { id, x, z, radius, pos: new THREE.Vector3(x, 0, z), color };
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(radius - 0.35, radius, 56),
+      new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.035, z);
+    this.bombSiteGroup.add(ring);
+
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(radius - 0.4, 44),
+      new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false,
+      }),
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(x, 0.028, z);
+    this.bombSiteGroup.add(disc);
+
+    const letter = new THREE.Mesh(
+      new THREE.PlaneGeometry(radius * 0.95, radius * 0.95),
+      new THREE.MeshBasicMaterial({
+        map: bombSiteTexture(id, color), transparent: true, depthWrite: false,
+      }),
+    );
+    letter.rotation.x = -Math.PI / 2;
+    letter.position.set(x, 0.045, z);
+    this.bombSiteGroup.add(letter);
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.34, 7, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false,
+      }),
+    );
+    beam.position.set(x, 3.5, z);
+    this.bombSiteGroup.add(beam);
+
+    const glow = new THREE.PointLight(color, 9, 12, 2);
+    glow.position.set(x, 1.6, z);
+    this.bombSiteGroup.add(glow);
+    this.bombSites.push(site);
+    return site;
   }
 
   addPointLight(pos, color = 0xffa452, intensity = 30, dist = 20) {
@@ -1144,13 +1260,14 @@ export class World {
     const sun = new THREE.DirectionalLight(meta.sun.color, meta.sun.intensity);
     sun.position.set(meta.sun.pos[0], meta.sun.pos[1], meta.sun.pos[2]);
     sun.castShadow = true;
+    const span = (this.meta.half ?? 46) + 8;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -52;
-    sun.shadow.camera.right = 52;
-    sun.shadow.camera.top = 52;
-    sun.shadow.camera.bottom = -52;
+    sun.shadow.camera.left = -span;
+    sun.shadow.camera.right = span;
+    sun.shadow.camera.top = span;
+    sun.shadow.camera.bottom = -span;
     sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 160;
+    sun.shadow.camera.far = span * 3.2;
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
     this.group.add(sun);

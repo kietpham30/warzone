@@ -12,6 +12,7 @@ import { Physics } from './physics.js';
 import { Player } from './player.js';
 import { WeaponSystem } from './weaponSystem.js';
 import { EquipmentSystem } from './equipment.js';
+import { BombSystem } from './bomb.js';
 import { BotManager, BOT_DIFFICULTIES } from './bots.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
@@ -206,6 +207,15 @@ export class Game {
       hud: this.hud,
       vmScene: this.vmScene,
     });
+
+    this.bomb = new BombSystem({
+      game: this,
+      player: this.player,
+      hud: this.hud,
+      audio: this.audio,
+      effects: this.effects,
+      physics: this.physics,
+    });
   }
 
   /** Chuyển bản đồ: bật nhóm mesh mới, đổi sương mù, va chạm và vật thể vật lý. */
@@ -331,6 +341,8 @@ export class Game {
     this.hud.toast(this.startToast(mode, diff), 2800);
     this.updateScoreboard();
     this.audio.matchStart();
+    if (mode.bomb) this.bomb.start(opts.difficulty || this.settings.difficulty);
+    else this.bomb.stop();
     this.requestLockSafe();
   }
 
@@ -346,6 +358,7 @@ export class Game {
   }
 
   startToast(mode, diff) {
+    if (mode.id === 'bomb') return `ĐẶT BOM — tấn công điểm A/B, giữ E đặt bom, thắng 4 hiệp (${diff.label})!`;
     if (mode.id === 'gungame') return 'GUN GAME — mỗi mạng lên một cấp súng. Bắt đầu bằng súng lục!';
     if (mode.id === 'ffa') return `FREE FOR ALL — 30 mạng hoặc 5 phút. Bot cũng đánh lẫn nhau (${diff.label})!`;
     return `LUYỆN TẬP — ${mode.bots} bot (${diff.label}). Tự do thử súng và tập ngắm.`;
@@ -425,6 +438,7 @@ export class Game {
   }
 
   cleanupMatch() {
+    if (this.bomb) this.bomb.stop();
     this.bots.clear();
     this.physics.clear();
     for (const f of this.remoteFighters.values()) f.dispose();
@@ -717,6 +731,7 @@ export class Game {
     bot.fighter.die();
     bot.deaths += 1;
     bot.deadTimer = rand(3.5, 5.5);
+    this.bomb?.onBotKilled(bot);
     this.updateScoreboard();
 
     if (this.matchDef?.id === 'gungame') this.advanceGunGame();
@@ -784,7 +799,13 @@ export class Game {
 
     const mode = this.matchDef;
     const board = this.soloStandings();
-    const placement = board.findIndex((e) => e.isSelf) + 1;
+    const bomb = mode.bomb && this.bomb?.enabled ? this.bomb : null;
+    let placement = board.findIndex((e) => e.isSelf) + 1;
+    let win = placement === 1;
+    if (bomb) {
+      win = bomb.matchWin;
+      placement = win ? 1 : 2;
+    }
     const stats = {
       mode: mode.id,
       modeName: mode.name,
@@ -795,9 +816,12 @@ export class Game {
       streak: this.player.bestStreak,
       durationSec: Math.round(this.matchTime),
       reason,
-      win: placement === 1,
+      win,
       placement,
       board,
+      teamScore: bomb ? bomb.attackerWins : null,
+      oppScore: bomb ? bomb.defenderWins : null,
+      bombResult: bomb ? bomb.matchResult : null,
     };
     this.lastMatchStats = stats;
     this.audio.matchEnd(stats.win);
@@ -834,6 +858,7 @@ export class Game {
     const dir = new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1)).normalize();
     this.physics.spawnRagdoll(this.player.char.pos.clone(), dir);
     this.updateScoreboard();
+    this.bomb?.onPlayerDeath();
   }
 
   onGrenadeExplode(pos, def, owner) {
@@ -990,6 +1015,7 @@ export class Game {
 
     if (this.mode === 'solo') {
       this.bots.update(dt, this.player);
+      if (this.bomb?.enabled) this.bomb.update(dt, this.input);
     } else {
       for (const f of this.remoteFighters.values()) f.update(dt);
     }
@@ -997,11 +1023,15 @@ export class Game {
     this.physics.step(dt);
     this.effects.update(dt);
 
-    // Hồi sinh
+    // Hồi sinh (chế độ đặt bom tự quản lý theo hiệp)
     if (!this.player.alive) {
-      this.respawnTimer -= dt;
-      this.hud.showRespawn(true, this.respawnTimer);
-      if (this.respawnTimer <= 0) this.respawnPlayer();
+      if (this.bomb?.holdsRespawn) {
+        this.hud.showRespawn(false);
+      } else {
+        this.respawnTimer -= dt;
+        this.hud.showRespawn(true, this.respawnTimer);
+        if (this.respawnTimer <= 0) this.respawnPlayer();
+      }
     } else if (this.mode === 'solo' && this.player.hp <= 0) {
       this.onLocalDeath('Vực thẳm', WEAPON_BY_ID.pistol);
     }
@@ -1029,7 +1059,9 @@ export class Game {
 
     this.hud.toggleScoreboard(this.input.isDown('Tab'));
     this.hud.setHealth(this.player.alive ? this.player.hp : 0);
-    if (this.matchDef && this.matchDef.duration > 0) {
+    if (this.matchDef?.bomb && this.bomb?.enabled) {
+      // BombSystem cập nhật đồng hồ hiệp / bom
+    } else if (this.matchDef && this.matchDef.duration > 0) {
       const remaining = Math.max(0, this.matchDef.duration - this.matchTime);
       this.hud.setTimer(remaining);
       if (remaining <= 0) {

@@ -101,23 +101,29 @@ export class BotManager {
     this.nameIndex = 0;
     this.difficulty = 'normal';
     this.ffa = false;
+    this.respawnLock = false;
   }
 
-  spawn(count, player, difficulty = 'normal') {
+  spawn(count, player, difficulty = 'normal', spawns = null) {
     this.clear();
     this.difficulty = BOT_DIFFICULTIES[difficulty] ? difficulty : 'normal';
     const preset = BOT_DIFFICULTIES[this.difficulty];
     const usedSpawns = new Set();
-    this.ffa = Boolean(this.game.matchDef && this.game.matchDef.id !== 'practice');
+    const pool = spawns && spawns.length ? spawns : null;
+    this.ffa = Boolean(
+      this.game.matchDef && ['ffa', 'gungame'].includes(this.game.matchDef.id),
+    );
+    this.respawnLock = false;
 
     for (let i = 0; i < count; i++) {
-      let spawn = this.world.randomSpawn(player.char.pos, 22);
+      const nextSpawn = () => (pool ? pick(pool) : this.world.randomSpawn(player.char.pos, 22));
+      let spawn = nextSpawn();
       let guard = 0;
       while (
         (usedSpawns.has(spawn) || this.isSpawnCrowded(spawn) || this.isSpawnBlocked(spawn.pos.x, spawn.pos.z)) &&
         guard++ < 30
       ) {
-        spawn = this.world.randomSpawn(player.char.pos, 22);
+        spawn = nextSpawn();
       }
       usedSpawns.add(spawn);
 
@@ -178,6 +184,8 @@ export class BotManager {
         deaths: 0,
         shots: 0,
         hits: 0,
+        defuseProgress: 0,
+        defusing: false,
       };
       bot.char.teleport(spawn.pos.x, spawn.pos.y, spawn.pos.z);
       bot.char.yaw = spawn.yaw;
@@ -293,6 +301,8 @@ export class BotManager {
 
     bot.mag = bot.weapon.magSize;
     bot.reloadTimer = 0;
+    bot.defuseProgress = 0;
+    bot.defusing = false;
   }
 
   find(fighter) {
@@ -303,6 +313,7 @@ export class BotManager {
     for (const bot of this.bots) {
       const f = bot.fighter;
       if (!f.alive) {
+        if (this.respawnLock) continue;
         bot.deadTimer -= dt;
         if (bot.deadTimer <= 0) this.respawnBot(bot, player);
         continue;
@@ -362,6 +373,7 @@ export class BotManager {
   /** Tìm điểm nấp phía sau vật cản cao gần nhất, khuất tầm nhìn đối phương. */
   findCover(bot, threat) {
     const f = bot.fighter;
+    const half = (this.world.meta?.half ?? 46) - 1.5;
     let best = null;
     let bestDist = Infinity;
     for (const c of this.world.colliders) {
@@ -377,7 +389,7 @@ export class BotManager {
         [cx, c.max.z - 0.8],
       ];
       for (const [px, pz] of pts) {
-        if (Math.abs(px) > 44 || Math.abs(pz) > 44) continue;
+        if (Math.abs(px) > half || Math.abs(pz) > half) continue;
         if (bot.char.overlapsAt(px, f.pos.y + 0.15, pz)) continue;
         _pickEye.set(px, f.pos.y + 1.5, pz);
         if (lineOfSight(threat, _pickEye, this.world.colliders)) continue;
@@ -395,6 +407,8 @@ export class BotManager {
     const f = bot.fighter;
     const weapon = bot.weapon;
     const preset = bot.diff;
+    const bomb = this.game.bomb;
+    bot.defusing = false;
 
     // Bị lựu đạn choáng: loạng choạng, không ngắm bắn
     if (bot.stunTimer > 0) {
@@ -542,6 +556,24 @@ export class BotManager {
       }
     }
 
+    // Bom đã đặt: bỏ tuần tra, lao tới gỡ khi không thấy người chơi
+    if (bomb?.planted && bomb.bombSite && bomb.enabled && !canSee) {
+      const bx = bomb.bombSite.x - f.pos.x;
+      const bz = bomb.bombSite.z - f.pos.z;
+      const bd = Math.hypot(bx, bz);
+      if (bd <= 2.1) {
+        bot.defusing = true;
+        bomb.botDefuse(bot, dt);
+        wishX = 0;
+        wishZ = 0;
+        sprint = false;
+      } else if (bd > 0.01) {
+        wishX = bx / bd;
+        wishZ = bz / bd;
+        sprint = bd > 8;
+      }
+    }
+
     // Chiến thuật: lùi về chỗ nấp khi máu thấp hoặc đang nạp đạn
     bot.coverTimer -= dt;
     if (canSee && (f.hp < 46 || bot.reloadTimer > 0.4)) {
@@ -610,7 +642,13 @@ export class BotManager {
     bot.jumpWish = false;
 
     // Lưới an toàn: rơi khỏi thế giới hoặc lọt ra ngoài tường thì hồi sinh lại
-    if (bot.char.pos.y < -3 || Math.abs(bot.char.pos.x) > 45.6 || Math.abs(bot.char.pos.z) > 45.6) {
+    const half = (this.world.meta?.half ?? 46) - 0.8;
+    if (bot.char.pos.y < -3 || Math.abs(bot.char.pos.x) > half || Math.abs(bot.char.pos.z) > half) {
+      if (this.respawnLock) {
+        f.die();
+        bot.deadTimer = 999;
+        return;
+      }
       this.respawnBot(bot, player);
       return;
     }
@@ -619,6 +657,8 @@ export class BotManager {
     let faceYaw = bot.char.yaw;
     if (canSee) {
       faceYaw = Math.atan2(-(_target.x - f.pos.x), -(_target.z - f.pos.z));
+    } else if (bomb?.planted && bot.defusing && bomb.bombSite) {
+      faceYaw = Math.atan2(-(bomb.bombSite.x - f.pos.x), -(bomb.bombSite.z - f.pos.z));
     } else if (Math.hypot(wishX, wishZ) > 0.12) {
       faceYaw = Math.atan2(-wishX, -wishZ);
     }

@@ -49,15 +49,47 @@ export const MAPS = {
     accent: '#7fb4ff',
     stats: 'Đô thị · Mái nhà · Hẻm hẹp',
   },
+  harbor: {
+    id: 'harbor',
+    name: 'CẢNG BIỂN',
+    tag: 'Harbor Terminal',
+    desc: 'Bến cảng rộng 140m: kho hàng kín cho điểm bom A, bãi container cho điểm bom B. Nhiều tuyến chính và hẻm giữa các container.',
+    half: 70,
+    fog: { color: 0x0a1720, density: 0.0046 },
+    sky: { top: 0x081826, bottom: 0x4a2e20 },
+    sun: { color: 0xffd0a0, intensity: 2.5, pos: [58, 74, -42] },
+    hemi: { sky: 0x7fa2c4, ground: 0x1f2a2e, intensity: 0.85 },
+    fill: { color: 0x69b7d8, intensity: 0.5, pos: [-50, 28, 46] },
+    dust: 0x9fc0cf,
+    accent: '#4fd2ff',
+    stats: 'Rộng 140m · 2 điểm bom · Kho + bãi container',
+  },
+  fortress: {
+    id: 'fortress',
+    name: 'PHÁO ĐÀI CỔ',
+    tag: 'Ancient Fortress',
+    desc: 'Pháo đài đá rộng 140m: sân trong là điểm bom A, hầm chỉ huy là điểm bom B. Tường thành, tháp và hành lang tạo nhiều hướng tấn công.',
+    half: 70,
+    fog: { color: 0x1a1410, density: 0.005 },
+    sky: { top: 0x1b2238, bottom: 0x6a3c22 },
+    sun: { color: 0xffc58a, intensity: 2.3, pos: [-52, 64, 38] },
+    hemi: { sky: 0x9db0cc, ground: 0x3a2a1c, intensity: 0.8 },
+    fill: { color: 0xb08a5c, intensity: 0.45, pos: [44, 26, -48] },
+    dust: 0xd0b590,
+    accent: '#ffb347',
+    stats: 'Rộng 140m · 2 điểm bom · Sân + hầm',
+  },
 };
 
-export const MAP_IDS = ['industrial', 'desert', 'urban'];
+export const MAP_IDS = ['industrial', 'desert', 'urban', 'harbor', 'fortress'];
 
 const V = (x, z, yaw = 0) => ({ pos: new THREE.Vector3(x, 0.1, z), yaw });
 
 export function buildMap(world) {
   if (world.mapId === 'desert') buildDesert(world);
   else if (world.mapId === 'urban') buildUrban(world);
+  else if (world.mapId === 'harbor') buildHarbor(world);
+  else if (world.mapId === 'fortress') buildFortress(world);
   else buildIndustrial(world);
 }
 
@@ -164,6 +196,9 @@ function buildIndustrial(world) {
   world.addAC(18, 3.02, -27);
   world.addAC(26, 3.02, 14, Math.PI);
   world.addAC(-27, 5.62, -8);
+
+  world.addBombSite('A', -20, 24, 3.4, 0xffb347);
+  world.addBombSite('B', 8, -30, 3.4, 0xffb347);
 
   world.spawns = [
     V(38, 42, -Math.PI * 0.75),
@@ -318,6 +353,9 @@ function buildDesert(world) {
   world.addPallet(-38, 12, -0.4);
   world.addTires(40, 24, 3);
 
+  world.addBombSite('A', 2, 26, 3.2, 0xffcf6b);
+  world.addBombSite('B', 20, 18, 3.2, 0xffcf6b);
+
   world.spawns = [
     V(38, 42, -Math.PI * 0.75),
     V(-38, 42, Math.PI * 0.75),
@@ -441,6 +479,9 @@ function buildUrban(world) {
   world.addPointLight([-24, 2.6, -22], 0xffb066, 14, 10);
   world.addPointLight([22, 2.6, 22], 0xffb066, 14, 10);
 
+  world.addBombSite('A', 0, 28, 3.2, 0x7fb4ff);
+  world.addBombSite('B', 0, -28, 3.2, 0x7fb4ff);
+
   world.spawns = [
     V(0, 40, Math.PI),
     V(0, -40, 0),
@@ -459,6 +500,253 @@ function buildUrban(world) {
     [18, 0], [30, 0], [-18, 0], [-30, 0],
     [10, 14], [-10, -14], [18, 14], [-18, 14],
     [18, -14], [-18, -14], [12, 0], [-12, 0],
+  ].map(([x, z]) => new THREE.Vector3(x, 0.1, z));
+}
+
+// ---------------------------------------------------------------- harbor (140x140)
+
+function buildHarbor(world) {
+  world.addBox(0, -1, 0, 140, 1, 140, 'asphalt', { surface: 'concrete' });
+
+  // Tường ngoài bến cảng
+  world.addBox(0, 0, -70, 140, 9, 3, 'concrete');
+  world.addBox(0, 0, 70, 140, 9, 3, 'concrete');
+  world.addBox(-70, 0, 0, 3, 9, 140, 'concrete');
+  world.addBox(70, 0, 0, 3, 9, 140, 'concrete');
+  for (let x = -58; x <= 58; x += 16) {
+    world.addLightStrip(x, 5.6, -68.4, 5.2, 0.14, 0.06, 0x4fd2ff);
+    world.addLightStrip(x, 5.6, 68.4, 5.2, 0.14, 0.06, 0x4fd2ff);
+  }
+  for (let z = -58; z <= 58; z += 16) {
+    world.addLightStrip(-68.4, 5.6, z, 0.06, 0.14, 5.2, 0xff8a3c);
+    world.addLightStrip(68.4, 5.6, z, 0.06, 0.14, 5.2, 0xff8a3c);
+  }
+
+  // Nhà kho A: điểm bom nằm giữa kho, ba cửa ra vào
+  world.addRoom(-38, -30, 34, 26, 6.4, {
+    doors: ['n', 's', 'e'], mat: 'concreteDark', thickness: 0.6, gap: 3.6,
+  });
+  world.addBox(-52, 0, -40, 2.6, 2.2, 2.6, 'crate', { surface: 'wood' });
+  world.addBox(-24, 0, -40, 2.4, 2.0, 2.4, 'crate', { surface: 'wood' });
+  world.addBox(-52, 0, -20, 2.4, 2.0, 2.4, 'crate', { surface: 'wood' });
+  world.addBox(-26, 0, -21, 2.8, 2.4, 2.8, 'crate', { surface: 'wood' });
+  world.addBox(-49, 0, -30, 0.6, 2.4, 9, 'metal', { surface: 'metal' });
+  world.addBox(-27, 0, -30, 0.6, 2.4, 9, 'metal', { surface: 'metal' });
+  world.addHangingLamp(-46, 5.9, -30);
+  world.addHangingLamp(-30, 5.9, -30, 0x9fd0ff);
+  world.addPointLight([-38, 5.2, -30], 0xffd7a0, 36, 24);
+  world.addBombSite('A', -38, -30, 3.7, 0xffb347);
+  world.addSign(-38, 3.6, -16.5, 3.2, 1.3, 'SITE A', { fg: '#ffcf6b' });
+  world.addSign(-20.4, 3.4, -30, 2.8, 1.2, 'CẤM VÀO', { fg: '#ff8a3c', rotY: -Math.PI / 2 });
+
+  // Bãi container B: vòng container bảo vệ quanh điểm bom
+  world.addContainer(22, 0, 30, 'containerA');
+  world.addContainer(36, 0, 45, 'containerC');
+  world.addContainer(48, 0, 32, 'containerB');
+  world.addContainer(34, 0, 15, 'containerA');
+  world.addContainer(50, 0, 19, 'containerC');
+  world.addContainer(30, 2.62, 15, 'containerB');
+  world.addBox(27, 0, 38, 2.2, 2.0, 2.2, 'crate', { surface: 'wood' });
+  world.addBox(42, 0, 39, 2.6, 2.2, 2.6, 'crate', { surface: 'wood' });
+  world.addBox(25, 0, 24, 2.2, 1.8, 2.2, 'crate', { surface: 'wood' });
+  world.addBox(43, 0, 23, 2.4, 2.0, 2.4, 'crate', { surface: 'wood' });
+  world.addBombSite('B', 34, 30, 3.9, 0x4fd2ff);
+  world.addPointLight([34, 6.4, 30], 0x4fd2ff, 46, 30);
+  world.addSign(34, 3.5, 15.7, 3.2, 1.3, 'SITE B', { fg: '#8fd0ff' });
+  world.addSign(22.7, 3.2, 30, 2.6, 1.2, 'BAY 04', { fg: '#8fd0ff', rotY: -Math.PI / 2 });
+
+  // Tuyến giữa: các hàng container và vật che
+  world.addContainer(0, 0, -8, 'containerB');
+  world.addContainer(12, 0, 6, 'containerC');
+  world.addContainer(-12, 0, 16, 'containerA');
+  world.addContainer(20, 0, -12, 'containerB');
+  world.addContainer(-26, 0, 4, 'containerC');
+  world.addContainer(6, 0, 34, 'containerA');
+  world.addContainer(56, 0, -20, 'containerC');
+  for (const [cx, cz] of [[-6, -22], [4, 16], [-18, 30], [18, 44], [-44, 36], [44, -36], [-30, -8], [58, 46]]) {
+    const s = rand(1.5, 2.2);
+    world.addBox(cx, 0, cz, s, s, s, 'crate', { surface: 'wood' });
+    if (Math.random() < 0.6) world.addBox(cx + s * 0.6, 0, cz + 0.3, s * 0.75, s * 0.75, s * 0.75, 'crate', { surface: 'wood' });
+  }
+  for (const [bx, bz] of [[-2, 28], [16, 24], [52, 0], [-56, 8], [28, -34], [-16, -48], [48, 52]]) {
+    world.addBarrel(bx, bz, Math.random() < 0.5 ? 0x2f5d7a : 0xb5471f);
+  }
+
+  // Cầu cảng, xe nâng, tháp đèn
+  world.addBox(0, 0, -56, 34, 0.35, 1.2, 'hazard', { collide: false });
+  world.addBox(0, 0, -54.5, 34, 0.12, 0.12, 'metal', { collide: false });
+  world.addTruck(8, 50, 0x3e5660);
+  world.addTruck(-16, -52, 0x5a5f44);
+  world.addPallet(24, 54, 0.2, 1);
+  world.addPallet(-46, 48, -0.3);
+  world.addTires(57, 54, 4);
+  world.addTires(-58, -20, 3);
+  world.addAC(36, 2.75, 14.82);
+  world.addAC(22, 2.75, 31.5, Math.PI);
+  world.addAntenna(58, 58, 10);
+  world.addAntenna(-60, 54, 9);
+  world.addPipe([[-21.2, 6.1, -43], [-21.2, 6.1, -17]], 0.16, 0x6f767c);
+  world.addValve(-21.2, 6.1, -30, Math.PI / 2);
+  world.addSign(0, 3.4, 68.4, 6.2, 1.5, 'HARBOR TERMINAL · KHU 4', { fg: '#8fd0ff', rotY: Math.PI });
+  world.addSign(-68.4, 3.2, 40, 3.6, 1.3, 'PIER 2', { fg: '#ff8a3c', rotY: Math.PI / 2 });
+  world.addPointLight([0, 7.5, -8], 0xff8a3c, 42, 26);
+  world.addPointLight([-46, 6.8, 52], 0x4fd2ff, 30, 22);
+  world.addPointLight([56, 6.8, -48], 0xffb066, 30, 22);
+
+  world.attackerSpawns = [
+    V(-40, 60, Math.PI),
+    V(-10, 62, Math.PI),
+    V(20, 60, Math.PI),
+    V(48, 58, -Math.PI * 0.8),
+    V(-58, 54, Math.PI * 0.8),
+  ];
+  world.defenderSpawns = [
+    V(-38, -15, Math.PI),
+    V(-58, -34, Math.PI / 2),
+    V(-20, -46, 0),
+    V(28, 46, Math.PI),
+    V(50, 24, Math.PI / 2),
+    V(22, 20, 0),
+  ];
+  world.spawns = [
+    ...world.attackerSpawns,
+    ...world.defenderSpawns,
+    V(0, 40, Math.PI),
+    V(-30, 10, Math.PI / 2),
+    V(30, -10, -Math.PI / 2),
+    V(0, -60, 0),
+    V(60, 0, -Math.PI / 2),
+    V(-60, 20, Math.PI / 2),
+  ];
+  world.patrol = [
+    [-38, -30], [-38, -10], [-52, -34], [-20, -38], [-10, 0], [0, -14],
+    [12, 6], [-18, 18], [20, -10], [34, 30], [34, 16], [28, 42],
+    [44, 30], [50, 18], [10, 30], [0, 50], [-20, 50], [-40, 44],
+    [0, 60], [58, 54], [58, -30], [-56, -58], [0, -62], [30, -50],
+    [-20, -56], [62, 10],
+  ].map(([x, z]) => new THREE.Vector3(x, 0.1, z));
+}
+
+// ---------------------------------------------------------------- fortress (140x140)
+
+function buildFortress(world) {
+  world.addBox(0, -1, 0, 140, 1, 140, 'concrete', { surface: 'concrete' });
+
+  // Tường thành cao, tháp bốn góc
+  world.addBox(0, 0, -70, 140, 10, 3, 'sandstone');
+  world.addBox(0, 0, 70, 140, 10, 3, 'sandstone');
+  world.addBox(-70, 0, 0, 3, 10, 140, 'sandstone');
+  world.addBox(70, 0, 0, 3, 10, 140, 'sandstone');
+  for (const x of [-64, 64]) {
+    for (const z of [-64, 64]) {
+      world.addBox(x, 0, z, 12, 13, 12, 'sandstone');
+      for (let i = -5; i <= 5; i += 2.5) {
+        world.addBox(x + i, 13, z - 5.4, 1.6, 0.9, 1.2, 'sandstone', { collide: false });
+        world.addBox(x + i, 13, z + 5.4, 1.6, 0.9, 1.2, 'sandstone', { collide: false });
+      }
+    }
+  }
+  for (let x = -56; x <= 56; x += 14) {
+    world.addLightStrip(x, 6.2, -68.4, 4.4, 0.14, 0.06, 0xffb347);
+    world.addLightStrip(x, 6.2, 68.4, 4.4, 0.14, 0.06, 0xffb347);
+  }
+  for (let z = -48; z <= 48; z += 14) {
+    world.addLightStrip(-68.4, 6.2, z, 0.06, 0.14, 4.4, 0xffcf6b);
+    world.addLightStrip(68.4, 6.2, z, 0.06, 0.14, 4.4, 0xffcf6b);
+  }
+
+  // Hầm B: kín, hai cửa, điểm bom trong hầm
+  world.addRoom(32, -30, 20, 16, 4.2, {
+    doors: ['w', 's'], mat: 'sandstone', thickness: 0.7, gap: 3.2,
+  });
+  world.addBox(41, 0, -36, 2.2, 1.9, 2.2, 'crate', { surface: 'wood' });
+  world.addBox(24, 0, -36, 2.0, 1.8, 2.0, 'crate', { surface: 'wood' });
+  world.addBox(32, 0, -36.6, 7, 1.0, 1.0, 'sandbag', { surface: 'concrete' });
+  world.addHangingLamp(32, 4.0, -30, 0xffc06b);
+  world.addPointLight([32, 3.6, -30], 0xffb066, 32, 22);
+  world.addBombSite('B', 32, -30, 3.5, 0xffcf6b);
+  world.addSign(32, 3.3, -21.5, 3.0, 1.2, 'SITE B · HẦM', { fg: '#ffcf6b' });
+  world.addBox(21.4, 0, -24, 1.2, 2.2, 1.2, 'metal', { surface: 'metal' });
+  world.addBox(42.6, 0, -24, 1.2, 2.2, 1.2, 'metal', { surface: 'metal' });
+
+  // Sân trong A: tường thấp, cột đá, bao cát
+  world.addBombSite('A', -30, 30, 4.2, 0xffb347);
+  world.addBox(-46, 0, 18, 1.1, 1.6, 20, 'sandstone', { surface: 'concrete' });
+  world.addBox(-14, 0, 18, 1.1, 1.6, 20, 'sandstone', { surface: 'concrete' });
+  world.addBox(-30, 0, 43, 18, 1.4, 1.1, 'sandstone', { surface: 'concrete' });
+  world.addBox(-42, 0, 24, 5, 1.05, 1.1, 'sandbag', { surface: 'concrete' });
+  world.addBox(-18, 0, 39, 5, 1.05, 1.1, 'sandbag', { surface: 'concrete' });
+  world.addBox(-38, 0, 39, 1.1, 1.05, 5, 'sandbag', { surface: 'concrete' });
+  for (const [px, pz] of [[-48, 14], [-44, 14], [-40, 14], [-20, 14], [-16, 14]]) {
+    world.addBox(px, 0, pz, 1.3, 5.4, 1.3, 'sandstone');
+    world.addBox(px, 5.4, pz, 1.8, 0.3, 1.8, 'sandstone', { collide: false });
+  }
+  world.addSign(-30, 3.4, 43.4, 3.4, 1.3, 'SITE A', { fg: '#ffcf6b', rotY: Math.PI });
+  world.addPointLight([-30, 6.2, 30], 0xffb347, 42, 28);
+
+  // Tuyến giữa và các bức tường đổ
+  world.addBox(-8, 0, 38, 1.2, 2.4, 24, 'sandstone');
+  world.addBox(-8, 0, 10, 1.2, 2.4, 12, 'sandstone');
+  world.addBox(8, 0, -38, 1.2, 2.4, 24, 'sandstone');
+  world.addBox(8, 0, -10, 1.2, 2.4, 12, 'sandstone');
+  world.addBox(0, 0, 2, 9, 1.4, 1.1, 'sandstone', { surface: 'concrete' });
+  world.addBox(0, 0, -2, 9, 1.4, 1.1, 'sandstone', { surface: 'concrete' });
+  world.addBox(16, 0, 12, 1.1, 1.4, 8, 'sandstone', { surface: 'concrete' });
+  world.addBox(-18, 0, -14, 1.1, 1.4, 8, 'sandstone', { surface: 'concrete' });
+  for (const [cx, cz] of [[-2, -18], [14, -2], [-16, 8], [20, 34], [-52, 48], [48, -52], [22, 48], [-24, -46]]) {
+    const s = rand(1.5, 2.2);
+    world.addBox(cx, 0, cz, s, s, s, 'crate', { surface: 'wood' });
+    if (Math.random() < 0.55) world.addBox(cx + s * 0.6, 0, cz + 0.2, s * 0.7, s * 0.7, s * 0.7, 'crate', { surface: 'wood' });
+  }
+  for (const [bx, bz] of [[6, 30], [-10, -26], [44, 14], [-44, -42], [52, 46], [-52, -10], [18, -52]]) {
+    world.addBarrel(bx, bz, Math.random() < 0.5 ? 0x4a5a3a : 0xb5471f);
+  }
+  world.addTruck(-18, -52, 0x5c6547);
+  world.addTruck(52, 40, 0x6a5c45);
+  world.addTent(-52, 52, 6, 5, 2.8, 0.3);
+  world.addTent(52, -56, 5, 4.5, 2.6, -0.2);
+  flagPole(world, 0, 58);
+  flagPole(world, -30, 16);
+  world.addPallet(46, 54, 0.3, 1);
+  world.addPallet(-56, 34, -0.2);
+  world.addTires(62, 34, 4);
+  world.addTires(-48, 62, 3);
+  world.addAntenna(56, 58, 9);
+  world.addSign(0, 3.6, 68.4, 6.0, 1.5, 'FORTRESS · CỔNG NAM', { fg: '#ffcf6b', rotY: Math.PI });
+  world.addPointLight([0, 7.4, 0], 0xff8a3c, 40, 26);
+  world.addPointLight([-52, 6.6, 52], 0xffb066, 28, 20);
+  world.addPointLight([52, 6.6, -52], 0xffb066, 28, 20);
+
+  world.attackerSpawns = [
+    V(-28, 62, Math.PI),
+    V(0, 64, Math.PI),
+    V(28, 62, Math.PI),
+    V(54, 54, -Math.PI * 0.8),
+    V(-54, 54, Math.PI * 0.8),
+  ];
+  world.defenderSpawns = [
+    V(-30, 18, Math.PI),
+    V(-48, 34, Math.PI / 2),
+    V(-14, 40, 0),
+    V(32, -20, Math.PI),
+    V(18, -30, Math.PI / 2),
+    V(46, -38, 0),
+  ];
+  world.spawns = [
+    ...world.attackerSpawns,
+    ...world.defenderSpawns,
+    V(0, 40, Math.PI),
+    V(-20, 0, Math.PI / 2),
+    V(20, 0, -Math.PI / 2),
+    V(0, -58, 0),
+    V(60, 8, -Math.PI / 2),
+    V(-60, 8, Math.PI / 2),
+  ];
+  world.patrol = [
+    [-30, 30], [-30, 14], [-42, 34], [-18, 34], [0, 20], [0, -20],
+    [16, 8], [-16, -8], [32, -30], [32, -18], [18, -28], [46, -30],
+    [0, 50], [-30, 52], [30, 52], [-52, 20], [52, 20], [0, -50],
+    [52, -52], [-52, -52], [44, 10], [-44, 0], [14, -48], [-16, -40],
   ].map(([x, z]) => new THREE.Vector3(x, 0.1, z));
 }
 
