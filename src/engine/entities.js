@@ -35,7 +35,7 @@ function makeNameSprite(name, accent) {
 }
 
 export class Fighter {
-  constructor(scene, { name = 'Bot', palette = 0, isRemote = false } = {}) {
+  constructor(scene, { name = 'Bot', palette = 0, isRemote = false, accent = null } = {}) {
     this.scene = scene;
     this.name = name;
     this.isRemote = isRemote;
@@ -53,12 +53,13 @@ export class Fighter {
     this.radius = 0.36;
 
     const p = PALETTES[palette % PALETTES.length];
-    this.accent = p.accent;
+    const accentColor = accent ?? p.accent;
+    this.accent = accentColor;
     const suitMat = new THREE.MeshStandardMaterial({ color: p.suit, roughness: 0.82, metalness: 0.08 });
     const vestMat = new THREE.MeshStandardMaterial({ color: p.vest, roughness: 0.7, metalness: 0.15 });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xa87a58, roughness: 0.75 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d2126, roughness: 0.8 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: p.accent, roughness: 0.5, metalness: 0.4 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.5, metalness: 0.4 });
     this.flashMats = [suitMat, vestMat];
 
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.5, 4, 10), suitMat);
@@ -137,9 +138,8 @@ export class Fighter {
       m.userData.fighter = this;
     }
 
-    this.nameSprite = makeNameSprite(name, p.accent);
+    this.nameSprite = makeNameSprite(name, accentColor);
     this.group.add(this.nameSprite);
-
     scene.add(this.group);
     this.setName(name);
   }

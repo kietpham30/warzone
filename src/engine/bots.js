@@ -12,6 +12,11 @@ const BOT_NAMES = [
 
 const BOT_WEAPONS = ['smg', 'rifle', 'shotgun', 'sniper', 'lmg', 'pistol'];
 
+export const TEAM_COLORS = {
+  ally: 0x2ee6a0,
+  enemy: 0xff4433,
+};
+
 /**
  * Tham số AI theo độ khó.
  * - reaction: khoảng trễ phản ứng khi phát hiện mục tiêu (giây)
@@ -101,19 +106,27 @@ export class BotManager {
     this.nameIndex = 0;
     this.difficulty = 'normal';
     this.ffa = false;
+    this.teamMode = false;
     this.respawnLock = false;
   }
 
-  spawn(count, player, difficulty = 'normal', spawns = null) {
+  spawn(count, player, difficulty = 'normal', spawns = null, team = null) {
     this.clear();
     this.difficulty = BOT_DIFFICULTIES[difficulty] ? difficulty : 'normal';
-    const preset = BOT_DIFFICULTIES[this.difficulty];
-    const usedSpawns = new Set();
-    const pool = spawns && spawns.length ? spawns : null;
     this.ffa = Boolean(
       this.game.matchDef && ['ffa', 'gungame'].includes(this.game.matchDef.id),
     );
+    this.teamMode = Boolean(this.game.matchDef?.teamMode);
     this.respawnLock = false;
+    this.addSquad(count, player, spawns, team);
+  }
+
+  /** Thêm một nhóm bot cùng phe (team = 'ally' | 'enemy' | null). */
+  addSquad(count, player, spawns = null, team = null) {
+    const preset = BOT_DIFFICULTIES[this.difficulty];
+    const usedSpawns = new Set();
+    const pool = spawns && spawns.length ? spawns : null;
+    const accent = team ? TEAM_COLORS[team] : null;
 
     for (let i = 0; i < count; i++) {
       const nextSpawn = () => (pool ? pick(pool) : this.world.randomSpawn(player.char.pos, 22));
@@ -130,12 +143,14 @@ export class BotManager {
       const fighter = new Fighter(this.scene, {
         name: BOT_NAMES[(this.nameIndex + i) % BOT_NAMES.length],
         palette: i,
+        accent,
       });
       fighter.respawn(spawn.pos.x, spawn.pos.y, spawn.pos.z, spawn.yaw);
       const weapon = WEAPON_BY_ID[pick(BOT_WEAPONS)];
       const bot = {
         fighter,
         weapon,
+        team,
         diff: preset,
         diffKey: this.difficulty,
         char: new Character(this.world.colliders, { radius: 0.36, standHeight: 1.8, walkSpeed: 4.6, sprintSpeed: 6.4 }),
@@ -166,7 +181,7 @@ export class BotManager {
         seen: false,
         lastSeenPos: spawn.pos.clone(),
         searchTimer: 0,
-        targetKind: 'player',
+        targetKind: team === 'ally' ? 'bot' : 'player',
         targetBot: null,
         targetTimer: 0,
         coverPoint: null,
@@ -260,8 +275,25 @@ export class BotManager {
     return out;
   }
 
+  pickTeamSpawn(bot, player) {
+    if (!this.teamMode) return this.pickSpawn(player);
+    if (bot.team === 'ally') {
+      let best = null;
+      let bestD = Infinity;
+      for (const s of this.world.spawns) {
+        const d = s.pos.distanceTo(player.char.pos);
+        if (d < 3 || d >= bestD) continue;
+        if (this.isSpawnBlocked(s.pos.x, s.pos.z)) continue;
+        bestD = d;
+        best = s;
+      }
+      if (best) return best;
+    }
+    return this.pickSpawn(player);
+  }
+
   respawnBot(bot, player) {
-    const spawn = this.pickSpawn(player);
+    const spawn = this.pickTeamSpawn(bot, player);
     const f = bot.fighter;
     f.respawn(spawn.pos.x, spawn.pos.y, spawn.pos.z, spawn.yaw);
     bot.char.teleport(spawn.pos.x, spawn.pos.y, spawn.pos.z);
@@ -288,7 +320,7 @@ export class BotManager {
     bot.seen = false;
     bot.lastSeenPos.copy(spawn.pos);
     bot.searchTimer = 0;
-    bot.targetKind = 'player';
+    bot.targetKind = this.teamMode && bot.team === 'ally' ? 'bot' : 'player';
     bot.targetBot = null;
     bot.targetTimer = 0;
     bot.coverPoint = null;
@@ -325,12 +357,18 @@ export class BotManager {
   targetOf(bot, player) {
     if (bot.targetKind === 'bot') {
       const b = bot.targetBot;
-      return b && b.fighter.alive ? b : null;
+      if (!b || !b.fighter.alive || this.isTeammate(bot, b)) return null;
+      return b;
     }
+    if (this.teamMode && bot.team === 'ally') return null;
     return player.alive ? player : null;
   }
 
-  /** Chọn kẻ địch gần nhất trong tầm nhìn (FFA: người chơi + bot khác). */
+  isTeammate(a, b) {
+    return this.teamMode && !!a.team && a.team === b.team;
+  }
+
+  /** Chọn kẻ địch gần nhất trong tầm nhìn (FFA: người chơi + bot khác; TDM: khác phe). */
   selectTarget(bot, player) {
     const f = bot.fighter;
     _pickEye.set(f.pos.x, f.pos.y + 1.55, f.pos.z);
@@ -354,13 +392,14 @@ export class BotManager {
       }
     };
 
-    if (player.alive) {
+    const playerIsEnemy = !(this.teamMode && bot.team === 'ally');
+    if (player.alive && playerIsEnemy) {
       const crouched = player.char.height < 1.5;
       consider('player', player, player.char.pos.x, player.char.pos.y + (crouched ? 1.0 : 1.5), player.char.pos.z);
     }
-    if (this.ffa) {
+    if (this.ffa || this.teamMode) {
       for (const other of this.bots) {
-        if (other === bot || !other.fighter.alive) continue;
+        if (other === bot || !other.fighter.alive || this.isTeammate(bot, other)) continue;
         consider('bot', other, other.fighter.pos.x, other.fighter.pos.y + 1.5, other.fighter.pos.z);
       }
     }

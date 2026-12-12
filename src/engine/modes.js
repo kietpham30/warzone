@@ -1,6 +1,6 @@
 /**
  * Luật chơi cho chế độ đấu bot: Luyện tập (vô hạn), Đặt bom (4 hiệp thắng),
- * FFA (5 phút / 30 mạng) và Gun Game (mỗi mạng lên một cấp súng).
+ * Đồng đội 4v4, Sinh tồn (6 đợt), FFA (5 phút / 30 mạng) và Gun Game.
  */
 export const MODES = {
   practice: {
@@ -30,6 +30,32 @@ export const MODES = {
     roundWins: 4,
     intermission: 4,
   },
+  tdm: {
+    id: 'tdm',
+    name: 'ĐỒNG ĐỘI',
+    tag: 'Team Deathmatch',
+    desc: 'Bạn cùng 3 đồng đội bot đấu 4 bot địch. Đội đạt 40 mạng trước hoặc dẫn điểm khi hết 5 phút sẽ thắng.',
+    duration: 300,
+    scoreLimit: 40,
+    bots: 7,
+    allyCount: 3,
+    weaponFree: true,
+    teamMode: true,
+  },
+  survival: {
+    id: 'survival',
+    name: 'SINH TỒN',
+    tag: 'Survival',
+    desc: 'Chống 6 đợt bot mạnh dần. Bạn có 3 mạng, hạ sạch mỗi đợt để sang đợt tiếp và hoàn thành sinh tồn.',
+    duration: 0,
+    scoreLimit: 0,
+    bots: 3,
+    weaponFree: true,
+    survival: true,
+    waves: 6,
+    lives: 3,
+    intermission: 5,
+  },
   ffa: {
     id: 'ffa',
     name: 'FREE FOR ALL',
@@ -53,7 +79,7 @@ export const MODES = {
   },
 };
 
-export const MODE_IDS = ['practice', 'bomb', 'ffa', 'gungame'];
+export const MODE_IDS = ['practice', 'bomb', 'tdm', 'survival', 'ffa', 'gungame'];
 
 export function getMode(id) {
   return MODES[id] || MODES.ffa;

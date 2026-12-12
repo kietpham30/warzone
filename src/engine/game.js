@@ -13,6 +13,7 @@ import { Player } from './player.js';
 import { WeaponSystem } from './weaponSystem.js';
 import { EquipmentSystem } from './equipment.js';
 import { BombSystem } from './bomb.js';
+import { SurvivalSystem } from './survival.js';
 import { BotManager, BOT_DIFFICULTIES } from './bots.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
@@ -216,6 +217,13 @@ export class Game {
       effects: this.effects,
       physics: this.physics,
     });
+
+    this.survival = new SurvivalSystem({
+      game: this,
+      player: this.player,
+      hud: this.hud,
+      audio: this.audio,
+    });
   }
 
   /** Chuyển bản đồ: bật nhóm mesh mới, đổi sương mù, va chạm và vật thể vật lý. */
@@ -320,6 +328,8 @@ export class Game {
     this.player.deaths = 0;
     this.player.streak = 0;
     this.player.bestStreak = 0;
+    this.teamScore = 0;
+    this.enemyScore = 0;
 
     const spawn = this.world.randomSpawn(this.player.char.pos, 0);
     this.player.spawn(spawn);
@@ -329,10 +339,24 @@ export class Game {
     this.weapons.equip(mode.startSlot ?? this.slotForWeapon(opts.weapon), true);
     this.equipment.reset();
 
-    this.bots.spawn(mode.bots, this.player, opts.difficulty || this.settings.difficulty);
+    if (mode.teamMode) {
+      // 4 bot địch + 3 bot đồng đội cùng phe người chơi.
+      this.bots.spawn(mode.bots - (mode.allyCount || 0), this.player, opts.difficulty || this.settings.difficulty, null, 'enemy');
+      const allyPool = [...this.world.spawns]
+        .filter((s) => s.pos.distanceTo(this.player.char.pos) > 3)
+        .sort((a, b) => a.pos.distanceTo(this.player.char.pos) - b.pos.distanceTo(this.player.char.pos))
+        .slice(0, 4);
+      this.bots.addSquad(mode.allyCount || 0, this.player, allyPool, 'ally');
+    } else if (mode.survival) {
+      this.bots.spawn(0, this.player, opts.difficulty || this.settings.difficulty);
+    } else {
+      this.bots.spawn(mode.bots, this.player, opts.difficulty || this.settings.difficulty);
+    }
     const diff = BOT_DIFFICULTIES[this.bots.difficulty] || BOT_DIFFICULTIES.normal;
     this.hud.show(true);
-    this.hud.setMode(`${this.world.meta.tag.toUpperCase()} · ${mode.bots} ĐỐI THỦ · ${diff.label.toUpperCase()}`);
+    this.hud.setMode(
+      `${this.world.meta.tag.toUpperCase()} · ${mode.teamMode ? `4v4 · ${diff.label.toUpperCase()}` : `${mode.bots} ĐỐI THỦ · ${diff.label.toUpperCase()}`}`,
+    );
     this.hud.setObjective(this.objectiveLabel());
     this.hud.setScores(0, 0);
     this.hud.setHealth(100);
@@ -343,6 +367,8 @@ export class Game {
     this.audio.matchStart();
     if (mode.bomb) this.bomb.start(opts.difficulty || this.settings.difficulty);
     else this.bomb.stop();
+    if (mode.survival) this.survival.start(opts.difficulty || this.settings.difficulty);
+    else this.survival.stop();
     this.requestLockSafe();
   }
 
@@ -354,6 +380,8 @@ export class Game {
   objectiveLabel() {
     if (!this.matchDef) return 'MULTIPLAYER';
     if (this.matchDef.id === 'gungame') return `GUN GAME · CẤP ${this.gunGameTier + 1}/${WEAPONS.length}`;
+    if (this.matchDef.teamMode) return `ĐỒNG ĐỘI · BẠN ${this.teamScore} – ${this.enemyScore} ĐỊCH`;
+    if (this.matchDef.survival) return `SINH TỒN · ĐỢT ${this.survival?.wave || 1}/${this.matchDef.waves}`;
     return this.matchDef.name;
   }
 
@@ -361,6 +389,8 @@ export class Game {
     if (mode.id === 'bomb') return `ĐẶT BOM — tấn công điểm A/B, giữ E đặt bom, thắng 4 hiệp (${diff.label})!`;
     if (mode.id === 'gungame') return 'GUN GAME — mỗi mạng lên một cấp súng. Bắt đầu bằng súng lục!';
     if (mode.id === 'ffa') return `FREE FOR ALL — 30 mạng hoặc 5 phút. Bot cũng đánh lẫn nhau (${diff.label})!`;
+    if (mode.id === 'tdm') return `ĐỒNG ĐỘI 4v4 — bạn cùng 3 bot đồng đội đấu 4 bot địch. Đội đạt 40 mạng trước (${diff.label})!`;
+    if (mode.id === 'survival') return `SINH TỒN — 6 đợt bot mạnh dần. Bạn có 3 mạng (${diff.label})!`;
     return `LUYỆN TẬP — ${mode.bots} bot (${diff.label}). Tự do thử súng và tập ngắm.`;
   }
 
@@ -439,6 +469,7 @@ export class Game {
 
   cleanupMatch() {
     if (this.bomb) this.bomb.stop();
+    if (this.survival) this.survival.stop();
     this.bots.clear();
     this.physics.clear();
     for (const f of this.remoteFighters.values()) f.dispose();
@@ -677,7 +708,11 @@ export class Game {
 
   getTargets() {
     const list = [];
-    for (const bot of this.bots.bots) if (bot.fighter.alive) list.push(bot.fighter);
+    for (const bot of this.bots.bots) {
+      if (!bot.fighter.alive) continue;
+      if (this.matchDef?.teamMode && bot.team === 'ally') continue;
+      list.push(bot.fighter);
+    }
     for (const f of this.remoteFighters.values()) if (f.alive) list.push(f);
     return list;
   }
@@ -732,9 +767,14 @@ export class Game {
     bot.deaths += 1;
     bot.deadTimer = rand(3.5, 5.5);
     this.bomb?.onBotKilled(bot);
+    if (this.matchDef?.teamMode && bot.team !== 'ally') {
+      this.teamScore += 1;
+      this.refreshTeamHud();
+    }
     this.updateScoreboard();
 
     if (this.matchDef?.id === 'gungame') this.advanceGunGame();
+    else if (this.matchDef?.teamMode) this.checkTeamLimit();
     else this.checkScoreLimit();
   }
 
@@ -752,9 +792,26 @@ export class Game {
     victimBot.deadTimer = rand(3.5, 5.5);
     this.updateScoreboard();
 
-    if (this.matchDef?.id === 'ffa' && this.matchDef.scoreLimit && killerBot.kills >= this.matchDef.scoreLimit) {
+    if (this.matchDef?.teamMode) {
+      if (victimBot.team === 'ally') this.enemyScore += 1;
+      else this.teamScore += 1;
+      this.refreshTeamHud();
+      this.checkTeamLimit();
+    } else if (this.matchDef?.id === 'ffa' && this.matchDef.scoreLimit && killerBot.kills >= this.matchDef.scoreLimit) {
       this.endMatch('limit');
     }
+  }
+
+  refreshTeamHud() {
+    if (!this.matchDef?.teamMode) return;
+    this.hud.setObjective(`ĐỒNG ĐỘI · BẠN ${this.teamScore} – ${this.enemyScore} ĐỊCH`);
+    this.hud.setMode(`ĐỒNG ĐỘI 4v4 · BẠN ${this.teamScore} – ${this.enemyScore} ĐỊCH`);
+  }
+
+  checkTeamLimit() {
+    if (!this.matchDef?.teamMode) return;
+    const limit = this.matchDef.scoreLimit || 40;
+    if (this.teamScore >= limit || this.enemyScore >= limit) this.endMatch('limit');
   }
 
   advanceGunGame() {
@@ -800,10 +857,20 @@ export class Game {
     const mode = this.matchDef;
     const board = this.soloStandings();
     const bomb = mode.bomb && this.bomb?.enabled ? this.bomb : null;
+    const survival = mode.survival && this.survival?.enabled ? this.survival : null;
     let placement = board.findIndex((e) => e.isSelf) + 1;
     let win = placement === 1;
+    let teamResult = null;
     if (bomb) {
       win = bomb.matchWin;
+      placement = win ? 1 : 2;
+    } else if (mode.teamMode) {
+      win = this.teamScore > this.enemyScore;
+      placement = win ? 1 : 2;
+      teamResult =
+        this.teamScore > this.enemyScore ? 'ĐỘI BẠN THẮNG' : this.teamScore < this.enemyScore ? 'ĐỘI ĐỊCH THẮNG' : 'HÒA';
+    } else if (survival) {
+      win = survival.matchWin;
       placement = win ? 1 : 2;
     }
     const stats = {
@@ -819,9 +886,14 @@ export class Game {
       win,
       placement,
       board,
-      teamScore: bomb ? bomb.attackerWins : null,
-      oppScore: bomb ? bomb.defenderWins : null,
+      teamMode: Boolean(mode.teamMode),
+      teamScore: bomb ? bomb.attackerWins : mode.teamMode ? this.teamScore : null,
+      oppScore: bomb ? bomb.defenderWins : mode.teamMode ? this.enemyScore : null,
       bombResult: bomb ? bomb.matchResult : null,
+      teamResult,
+      survivalResult: survival ? survival.matchResult : null,
+      wave: survival ? survival.wave : null,
+      waves: survival ? mode.waves : null,
     };
     this.lastMatchStats = stats;
     this.audio.matchEnd(stats.win);
@@ -858,7 +930,13 @@ export class Game {
     const dir = new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1)).normalize();
     this.physics.spawnRagdoll(this.player.char.pos.clone(), dir);
     this.updateScoreboard();
+    if (this.matchDef?.teamMode) {
+      this.enemyScore += 1;
+      this.refreshTeamHud();
+      this.checkTeamLimit();
+    }
     this.bomb?.onPlayerDeath();
+    this.survival?.onPlayerDeath();
   }
 
   onGrenadeExplode(pos, def, owner) {
@@ -895,6 +973,7 @@ export class Game {
 
     for (const bot of this.bots.bots) {
       if (!bot.fighter.alive) continue;
+      if (this.matchDef?.teamMode && bot.team === 'ally') continue;
       const d = bot.fighter.pos.distanceTo(pos);
       if (d < def.blastRadius) {
         const falloff = 1 - d / def.blastRadius;
@@ -908,6 +987,7 @@ export class Game {
   flashBots(pos, radius = 9, duration = 3) {
     for (const bot of this.bots.bots) {
       if (!bot.fighter.alive) continue;
+      if (this.matchDef?.teamMode && bot.team === 'ally') continue;
       const d = bot.fighter.pos.distanceTo(pos);
       if (d >= radius) continue;
       const falloff = 1 - d / radius;
@@ -927,7 +1007,11 @@ export class Game {
 
   chooseSpawn() {
     const threats = [];
-    for (const bot of this.bots.bots) if (bot.fighter.alive) threats.push(bot.fighter.pos);
+    for (const bot of this.bots.bots) {
+      if (!bot.fighter.alive) continue;
+      if (this.matchDef?.teamMode && bot.team === 'ally') continue;
+      threats.push(bot.fighter.pos);
+    }
     for (const f of this.remoteFighters.values()) if (f.alive) threats.push(f.pos);
     if (!threats.length) return this.world.randomSpawn(null, 0);
     let best = null;
@@ -1016,6 +1100,7 @@ export class Game {
     if (this.mode === 'solo') {
       this.bots.update(dt, this.player);
       if (this.bomb?.enabled) this.bomb.update(dt, this.input);
+      if (this.survival?.enabled) this.survival.update(dt);
     } else {
       for (const f of this.remoteFighters.values()) f.update(dt);
     }
@@ -1059,7 +1144,9 @@ export class Game {
 
     this.hud.toggleScoreboard(this.input.isDown('Tab'));
     this.hud.setHealth(this.player.alive ? this.player.hp : 0);
-    if (this.matchDef?.bomb && this.bomb?.enabled) {
+    if (this.matchDef?.survival) {
+      this.survival?.renderTimer();
+    } else if (this.matchDef?.bomb && this.bomb?.enabled) {
       // BombSystem cập nhật đồng hồ hiệp / bom
     } else if (this.matchDef && this.matchDef.duration > 0) {
       const remaining = Math.max(0, this.matchDef.duration - this.matchTime);

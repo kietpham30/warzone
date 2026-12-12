@@ -3,7 +3,8 @@
 FPS 3D WebGL (Three.js + cannon-es): 7 loại súng với phụ kiện (ống ngắm, giảm thanh,
 bù giật, tay nắm, băng đạn, skin), thiết bị chiến thuật (lựu đạn, khói, choáng, bơm máu),
 vật lý đạn/vỏ đạn/lựu đạn/ragdoll, 5 bản đồ (công nghiệp, sa mạc, đô thị + 2 bản đồ lớn
-140m kiểu CS2: cảng biển, pháo đài cổ), 4 chế độ đấu bot (Luyện tập, Đặt bom, FFA, Gun Game),
+140m kiểu CS2: cảng biển, pháo đài cổ), 6 chế độ đấu bot (Luyện tập, Đặt bom, Đồng đội 4v4,
+Sinh tồn, FFA, Gun Game),
 chơi nhiều người qua phòng riêng có mật khẩu + link mời (WebSocket), bảng xếp hạng Supabase
 (không cấu hình vẫn có bảng xếp hạng lưu trên máy).
 
@@ -11,6 +12,10 @@ chơi nhiều người qua phòng riêng có mật khẩu + link mời (WebSocke
 - **Luyện tập** — 6 bot vô hạn, tự do đổi súng.
 - **Đặt bom** — bạn tấn công: vào điểm A/B, giữ E đặt bom, bảo vệ 40 giây; 5 bot phòng thủ
   lao tới gỡ bom. Thắng 4 hiệp (mỗi hiệp 100 giây, gỡ bom mất 9 giây).
+- **Đồng đội 4v4** — bạn cùng 3 bot đồng minh (viền xanh) đấu 4 bot địch (viền đỏ).
+  Không bắn nhầm đồng đội; đội đạt 40 mạng trước hoặc dẫn điểm khi hết 5 phút.
+- **Sinh tồn** — 6 đợt bot đông và mạnh dần, bạn có 3 mạng. Hạ sạch mỗi đợt để nghỉ 5 giây
+  rồi sang đợt tiếp; sống sót hết đợt 6 để thắng.
 - **Free For All** — 5 phút, 30 mạng; bot đánh lẫn nhau (không chỉ nhắm bạn).
 - **Gun Game** — mỗi mạng lên một cấp súng, đủ 7 cấp để thắng.
 - Bản đồ: **Tổ hợp Công nghiệp** (container, giàn thép), **Căn cứ Sa mạc** (tháp canh,

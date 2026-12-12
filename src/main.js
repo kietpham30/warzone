@@ -283,13 +283,22 @@ function showResults(stats) {
   hideLoading();
   audio.stopAmbient();
   const win = Boolean(stats.win);
+  const draw = Boolean(stats.teamMode) && stats.teamScore === stats.oppScore;
   const title = $('#res-title');
-  title.textContent = win ? 'CHIẾN THẮNG' : 'THẤT BẠI';
+  title.textContent = draw ? 'HÒA' : win ? 'CHIẾN THẮNG' : 'THẤT BẠI';
   title.classList.toggle('win', win);
   if (stats.mode === 'bomb') {
     $('#res-outcome').textContent = stats.bombResult || 'KẾT THÚC TRẬN';
     $('#res-summary').textContent =
       `${stats.modeName} · ${stats.mapName} · BẠN ${stats.teamScore}–${stats.oppScore} BOT`;
+  } else if (stats.mode === 'survival') {
+    $('#res-outcome').textContent = stats.survivalResult || 'KẾT THÚC SINH TỒN';
+    $('#res-summary').textContent =
+      `${stats.modeName} · ${stats.mapName} · ĐỢT ${stats.wave}/${stats.waves}`;
+  } else if (stats.teamMode) {
+    $('#res-outcome').textContent = stats.teamResult || 'KẾT THÚC TRẬN';
+    $('#res-summary').textContent =
+      `${stats.modeName} · ${stats.mapName} · BẠN ${stats.teamScore}–${stats.oppScore} ĐỊCH`;
   } else {
     $('#res-outcome').textContent = stats.reason === 'time' ? 'HẾT GIỜ' : 'KẾT THÚC TRẬN';
     $('#res-summary').textContent =
