@@ -42,10 +42,11 @@ export class SurvivalSystem {
   }
 
   stop() {
+    const wasEnabled = this.enabled;
     this.enabled = false;
     this.status = 'idle';
     this.hud.setBombBanner('');
-    if (this.game.bots) this.game.bots.respawnLock = false;
+    if (wasEnabled && this.game.bots) this.game.bots.respawnLock = false;
   }
 
   waveDifficulty() {
