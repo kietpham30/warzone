@@ -1,9 +1,11 @@
 # Warzone Arena — Game bắn súng 3D nhiều người chơi trên trình duyệt
 
-FPS 3D WebGL (Three.js + cannon-es): 7 loại súng, vật lý đạn/vỏ đạn/lựu đạn/ragdoll,
-3 bản đồ (công nghiệp, sa mạc, đô thị), 3 chế độ đấu bot (Luyện tập, FFA, Gun Game),
-chơi nhiều người qua phòng riêng có mật khẩu + link mời (WebSocket), bảng xếp hạng
-Supabase (không cấu hình vẫn có bảng xếp hạng lưu trên máy).
+FPS 3D WebGL (Three.js + cannon-es): 7 loại súng với phụ kiện (ống ngắm, giảm thanh,
+bù giật, tay nắm, băng đạn, skin), thiết bị chiến thuật (lựu đạn, khói, choáng, bơm máu),
+vật lý đạn/vỏ đạn/lựu đạn/ragdoll, 3 bản đồ (công nghiệp, sa mạc, đô thị),
+3 chế độ đấu bot (Luyện tập, FFA, Gun Game), chơi nhiều người qua phòng riêng có
+mật khẩu + link mời (WebSocket), bảng xếp hạng Supabase (không cấu hình vẫn có bảng
+xếp hạng lưu trên máy).
 
 ## Chế độ & bản đồ
 - **Luyện tập** — 6 bot vô hạn, tự do đổi súng.
@@ -12,7 +14,13 @@ Supabase (không cấu hình vẫn có bảng xếp hạng lưu trên máy).
 - Bản đồ: **Tổ hợp Công nghiệp** (container, giàn thép), **Căn cứ Sa mạc** (tháp canh,
   sân mở), **Chiến khu Đô thị** (nhà 2 tầng, mái bằng leo được, hẻm hẹp).
 - Điều khiển: WASD di chuyển, Shift chạy, Ctrl/C ngồi, **Ctrl khi đang chạy = trượt**,
-  Space nhảy, chuột trái bắn, chuột phải ngắm, R nạp, **F soi súng**, 1–7/Q/lăn chuột đổi súng.
+  Space nhảy, chuột trái bắn, chuột phải ngắm, R nạp, **F soi súng**, 1–7/Q/lăn chuột đổi súng,
+  **G lựu đạn, H khói, J choáng, V bơm máu**.
+- Phụ kiện súng (chọn trong màn Chơi): ống ngắm (thước sắt/red dot/kính ngắm), đầu nòng
+  (giảm thanh/bù giật), tay nắm, băng đạn (mở rộng/nạp nhanh), 5 skin và móc treo.
+  Mỗi lựa chọn đổi cả mô hình súng lẫn thông số, được lưu theo từng loại súng.
+- Thiết bị chiến thuật: lựu đạn nổ (2), khói che tầm nhìn (2), choáng làm mù bot (2),
+  bơm máu hồi 55 (1); tự nạp lại khi hồi sinh.
 - Đồ họa PBR + phản xạ môi trường, bloom và vignette; chọn **Thấp / Trung bình / Cao / Cực cao**
   trong Cài đặt (bóng đổ, độ phân giải và hậu kỳ thay đổi theo).
 

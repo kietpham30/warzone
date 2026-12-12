@@ -352,6 +352,19 @@ html, body {
   color: var(--muted);
 }
 .weapon-info b { color: var(--text); }
+.attach-grid { display: flex; flex-direction: column; gap: 7px; margin-top: 2px; }
+.attach-row { display: flex; align-items: center; gap: 10px; }
+.attach-label {
+  width: 82px; flex: none; font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted);
+}
+.attach-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.attach-btn {
+  appearance: none; font-family: inherit; cursor: pointer;
+  background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line); color: var(--text);
+  font-size: 11.5px; padding: 5px 10px; letter-spacing: 0.3px;
+}
+.attach-btn:hover { background: rgba(255, 255, 255, 0.07); }
+.attach-btn.active { border-color: var(--accent-2); color: #fff; background: rgba(255, 183, 3, 0.14); }
 .muted-note { font-size: 11px; color: #7d8d99; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .panel-actions { margin-top: 20px; }
 
@@ -489,12 +502,32 @@ html, body {
 }
 .weapon-slots .slot.active { border-color: var(--accent); color: #fff; background: rgba(255, 90, 31, 0.18); }
 
+.equip-bar { display: flex; gap: 5px; margin-top: 6px; }
+.equip-bar .equip {
+  flex: 1; min-width: 0; height: 30px; border: 1px solid var(--line); background: rgba(0,0,0,0.32);
+  display: flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 10px; color: var(--muted);
+  letter-spacing: 0.3px; white-space: nowrap; overflow: hidden;
+}
+.equip-bar .equip b {
+  color: var(--accent-2); font-size: 10.5px; border: 1px solid rgba(255, 183, 3, 0.4);
+  padding: 0 3px; border-radius: 2px;
+}
+.equip-bar .equip span { overflow: hidden; text-overflow: ellipsis; }
+.equip-bar .equip i { margin-left: auto; font-style: normal; color: var(--text); font-weight: 700; }
+.equip-bar .equip.empty { opacity: 0.35; }
+
 #damage-vignette {
   position: absolute; inset: 0; pointer-events: none; opacity: 0;
   background: radial-gradient(ellipse at center, transparent 45%, rgba(230, 57, 70, 0.55) 100%);
   transition: opacity 0.25s ease;
 }
 #damage-vignette.hit { opacity: 1; transition: opacity 0.05s ease; }
+
+#flash-overlay {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, #ffffff 0%, #f6faff 65%, #e8f2ff 100%);
+  z-index: 22;
+}
 
 #scope-overlay {
   position: absolute; inset: 0; pointer-events: none; display: none;

@@ -1,6 +1,13 @@
 import { WEAPONS } from './weapons.js';
 import { clamp, formatTime } from '../util.js';
 
+const EQUIP_HUD = [
+  { id: 'frag', key: 'G', label: 'Lựu đạn' },
+  { id: 'smoke', key: 'H', label: 'Khói' },
+  { id: 'flash', key: 'J', label: 'Choáng' },
+  { id: 'medkit', key: 'V', label: 'Bơm máu' },
+];
+
 const HUD_HTML = `
   <div class="crosshair" id="crosshair">
     <i class="ch-t"></i><i class="ch-b"></i><i class="ch-l"></i><i class="ch-r"></i>
@@ -29,10 +36,12 @@ const HUD_HTML = `
     <div class="health-label"><span>Máu</span><span id="hud-hp-text">100</span></div>
     <div class="health-bar" id="health-bar"><i id="hud-hp-bar"></i></div>
     <div class="weapon-slots" id="weapon-slots"></div>
+    <div class="equip-bar" id="equip-bar"></div>
   </div>
 
   <div id="damage-vignette"></div>
   <div id="scope-overlay"><div class="scope-dot"></div></div>
+  <div id="flash-overlay"></div>
 
   <div class="respawn-msg" id="respawn-msg">
     <h3>BẠN ĐÃ BỊ HẠ</h3>
@@ -82,7 +91,10 @@ export class HUD {
     this.scoreboardEl = container.querySelector('#scoreboard');
     this.sbBody = container.querySelector('#sb-body');
     this.toastEl = container.querySelector('#toast');
+    this.flashEl = container.querySelector('#flash-overlay');
+    this.flashTimer = null;
     this.slotEls = [];
+    this.equipEls = {};
     this.lastHp = -1;
     this.hitTimer = null;
     this.damageTimer = null;
@@ -97,6 +109,16 @@ export class HUD {
       slots.appendChild(el);
       this.slotEls.push(el);
     });
+
+    const equipBar = container.querySelector('#equip-bar');
+    for (const item of EQUIP_HUD) {
+      const el = document.createElement('div');
+      el.className = 'equip';
+      el.dataset.equip = item.id;
+      el.innerHTML = `<b>${item.key}</b><span>${item.label}</span><i>0</i>`;
+      equipBar.appendChild(el);
+      this.equipEls[item.id] = el;
+    }
   }
 
   show(show) {
@@ -184,11 +206,31 @@ export class HUD {
     setTimeout(() => div.remove(), 6000);
   }
 
+  setEquipment(counts) {
+    for (const [id, el] of Object.entries(this.equipEls)) {
+      const count = Math.max(0, counts[id] ?? 0);
+      el.querySelector('i').textContent = String(count);
+      el.classList.toggle('empty', count <= 0);
+    }
+  }
+
   damageFlash() {
     const el = this.vignette;
     el.classList.add('hit');
     clearTimeout(this.damageTimer);
     this.damageTimer = setTimeout(() => el.classList.remove('hit'), 140);
+  }
+
+  flashBlind(seconds = 1.5) {
+    const el = this.flashEl;
+    if (!el) return;
+    clearTimeout(this.flashTimer);
+    el.style.transition = 'none';
+    el.style.opacity = '0.96';
+    this.flashTimer = setTimeout(() => {
+      el.style.transition = `opacity ${seconds}s ease-out`;
+      el.style.opacity = '0';
+    }, 70);
   }
 
   showRespawn(show, seconds = 0) {

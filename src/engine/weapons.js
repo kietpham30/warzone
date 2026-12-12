@@ -177,6 +177,125 @@ export const WEAPONS = [
 
 export const WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
 
+export const ATTACHMENTS = {
+  optic: {
+    label: 'Ống ngắm',
+    options: [
+      { id: 'default', name: 'Mặc định' },
+      { id: 'iron', name: 'Thước sắt' },
+      { id: 'reddot', name: 'Red Dot' },
+      { id: 'scope', name: 'Kính ngắm' },
+    ],
+  },
+  muzzle: {
+    label: 'Đầu nòng',
+    options: [
+      { id: 'none', name: 'Không' },
+      { id: 'suppressor', name: 'Giảm thanh' },
+      { id: 'compensator', name: 'Bù giật' },
+    ],
+  },
+  grip: {
+    label: 'Tay nắm',
+    options: [
+      { id: 'none', name: 'Không' },
+      { id: 'vertical', name: 'Thẳng đứng' },
+      { id: 'angled', name: 'Nghiêng' },
+    ],
+  },
+  mag: {
+    label: 'Băng đạn',
+    options: [
+      { id: 'standard', name: 'Tiêu chuẩn' },
+      { id: 'extended', name: 'Mở rộng +40%' },
+      { id: 'fast', name: 'Nạp nhanh' },
+    ],
+  },
+  skin: {
+    label: 'Lớp sơn',
+    options: [
+      { id: 'standard', name: 'Nguyên bản' },
+      { id: 'woodland', name: 'Rừng' },
+      { id: 'desert', name: 'Sa mạc' },
+      { id: 'night', name: 'Đêm' },
+      { id: 'neon', name: 'Neon' },
+    ],
+  },
+  charm: {
+    label: 'Móc treo',
+    options: [
+      { id: 'none', name: 'Không' },
+      { id: 'bullet', name: 'Đạn đồng' },
+      { id: 'star', name: 'Ngôi sao' },
+    ],
+  },
+};
+
+export const DEFAULT_LOADOUT = {
+  optic: 'default',
+  muzzle: 'none',
+  grip: 'none',
+  mag: 'standard',
+  skin: 'standard',
+  charm: 'none',
+};
+
+const SKINS = {
+  standard: null,
+  woodland: { body: 0x36422f, accent: 0x6f8a4f, wood: 0x5a3d24 },
+  desert: { body: 0x8b7a5b, accent: 0xc9a86b, wood: 0x7c5a33 },
+  night: { body: 0x141a20, accent: 0x3f5666, wood: 0x241b16 },
+  neon: { body: 0x241f33, accent: 0x8b5cff, wood: 0x3a2b4f },
+};
+
+export function resolveOptic(def, loadout = {}) {
+  const choice = loadout.optic || 'default';
+  if (choice !== 'default') return choice;
+  if (def.model.scope) return 'scope';
+  if (def.id === 'rifle' || def.id === 'smg' || def.id === 'lmg') return 'reddot';
+  return 'iron';
+}
+
+/** Thông số sau khi gắn phụ kiện; không sửa def gốc. */
+export function computeWeaponStats(def, loadout = {}) {
+  const lo = { ...DEFAULT_LOADOUT, ...loadout };
+  const optic = resolveOptic(def, lo);
+  const stats = { ...def, optic, suppressed: lo.muzzle === 'suppressor' };
+  if (optic === 'scope') {
+    stats.scope = true;
+    stats.adsFov = def.id === 'sniper' ? def.adsFov : Math.max(22, Math.min(def.adsFov, 30));
+  } else {
+    stats.scope = false;
+    if (def.scope) stats.adsFov = optic === 'reddot' ? 58 : 52;
+  }
+  if (lo.muzzle === 'suppressor') {
+    stats.recoil *= 0.82;
+    stats.recoilYaw *= 0.82;
+    stats.spread *= 0.92;
+    stats.adsSpread *= 0.95;
+  } else if (lo.muzzle === 'compensator') {
+    stats.recoil *= 0.75;
+    stats.recoilYaw *= 0.75;
+    stats.spread *= 1.05;
+    stats.adsSpread *= 1.05;
+  }
+  if (lo.grip === 'vertical') {
+    stats.moveSpread *= 0.8;
+    stats.spread *= 0.95;
+  } else if (lo.grip === 'angled') {
+    stats.recoil *= 0.88;
+    stats.recoilYaw *= 0.88;
+  }
+  if (lo.mag === 'extended') {
+    stats.magSize = Math.round(def.magSize * 1.4);
+    stats.reloadTime = def.reloadTime * 1.15;
+  } else if (lo.mag === 'fast') {
+    stats.reloadTime = def.reloadTime * 0.75;
+  }
+  return stats;
+}
+
+
 const MAT_CACHE = new Map();
 function mat(color, metalness = 0.7, roughness = 0.45) {
   const key = `${color}-${metalness}-${roughness}`;
@@ -211,10 +330,13 @@ function cyl(parent, rTop, rBottom, h, material, x = 0, y = 0, z = 0, axis = 'z'
  * chi tiết nhỏ (ray, cửa thoát vỏ, cò, tay cầm găng). Mỗi loại có bố cục
  * riêng để nhận diện ngay từ góc nhìn thứ nhất.
  */
-export function buildGunModel(def) {
+export function buildGunModel(def, loadout = {}) {
   const g = new THREE.Group();
   const s = def.model;
   const id = def.id;
+  const lo = { ...DEFAULT_LOADOUT, ...loadout };
+  const optic = resolveOptic(def, lo);
+  const skin = SKINS[lo.skin] || null;
   const bodyLen = s.len * 0.55;
   const bodyZ = -bodyLen * 0.5 - 0.04;
   const frontZ = bodyZ - bodyLen / 2;
@@ -222,11 +344,11 @@ export function buildGunModel(def) {
   const brakeLen = id === 'pistol' ? 0 : 0.055;
   const muzzleZ = frontZ - barrelLen - brakeLen - 0.012;
 
-  const metal = mat(s.color, 0.84, 0.36);
-  const accentMetal = mat(s.accent, 0.9, 0.3);
+  const metal = mat(skin ? skin.body : s.color, 0.84, 0.36);
+  const accentMetal = mat(skin ? skin.accent : s.accent, 0.9, 0.3);
   const darkSteel = mat(0x16191c, 0.88, 0.4);
   const poly = mat(0x191d20, 0.12, 0.8);
-  const woodMat = mat(0x6b4527, 0.03, 0.62);
+  const woodMat = mat(skin ? skin.wood : 0x6b4527, 0.03, 0.62);
   const glove = mat(0x2d2b27, 0.02, 0.92);
 
   // Thân máy hai tầng
@@ -249,6 +371,22 @@ export function buildGunModel(def) {
     cyl(g, barrelR * 1.78, barrelR * 1.78, 0.012, accentMetal, 0, s.h * 0.1, frontZ - barrelLen - brakeLen + 0.01);
   }
 
+  // Đầu nòng: giảm thanh hoặc bù giật
+  if (lo.muzzle === 'suppressor') {
+    const supLen = id === 'pistol' ? 0.13 : 0.17;
+    cyl(g, barrelR * 2.0, barrelR * 2.0, supLen, darkSteel, 0, s.h * 0.1, frontZ - barrelLen - supLen / 2, 'z', 14);
+    cyl(g, barrelR * 1.7, barrelR * 1.7, 0.018, accentMetal, 0, s.h * 0.1, frontZ - barrelLen - supLen + 0.01, 'z', 12);
+    for (let i = 0; i < 3; i++) {
+      cyl(g, barrelR * 1.55, barrelR * 1.55, 0.008, darkSteel, 0, s.h * 0.1, frontZ - barrelLen - supLen * 0.28 - i * 0.035, 'z', 12);
+    }
+  } else if (lo.muzzle === 'compensator' && id !== 'pistol') {
+    const compLen = 0.09;
+    cyl(g, barrelR * 1.6, barrelR * 1.75, compLen, darkSteel, 0, s.h * 0.1, frontZ - barrelLen - compLen / 2, 'z', 12);
+    for (let i = 0; i < 3; i++) {
+      box(g, barrelR * 2.4, 0.008, 0.014, accentMetal, 0, s.h * 0.1 + barrelR * 1.5, frontZ - barrelLen - 0.02 - i * 0.026);
+    }
+  }
+
   // Ống tiếp đạn của shotgun + khóa gas
   if (id === 'shotgun') {
     cyl(g, 0.014, 0.014, barrelLen * 0.82, darkSteel, 0, -0.014, frontZ - barrelLen * 0.4);
@@ -264,6 +402,15 @@ export function buildGunModel(def) {
     box(g, s.w * 0.8, s.h * 0.46, hgLen, s.wood ? woodMat : poly, 0, s.h * 0.02, hgZ);
     for (let i = 0; i < 3; i++) {
       box(g, s.w * 0.86, 0.012, 0.026, darkSteel, 0, s.h * 0.02 + s.h * 0.235, hgZ - hgLen * 0.32 + i * hgLen * 0.32);
+    }
+    if (lo.grip === 'vertical') {
+      const gz = frontZ - barrelLen * 0.62;
+      cyl(g, 0.018, 0.022, 0.1, poly, 0, -s.h * 0.32, gz, 'y', 12);
+      box(g, 0.05, 0.014, 0.04, darkSteel, 0, -s.h * 0.32 - 0.052, gz);
+    } else if (lo.grip === 'angled') {
+      const gz = frontZ - barrelLen * 0.6;
+      box(g, 0.028, 0.085, 0.06, poly, 0, -s.h * 0.3, gz, 0.65);
+      box(g, 0.034, 0.02, 0.05, darkSteel, 0, -s.h * 0.3 - 0.048, gz + 0.02, 0.65);
     }
   }
 
@@ -300,6 +447,35 @@ export function buildGunModel(def) {
     box(g, 0.012, 0.05, 0.1, accentMetal, 0, -s.h * 0.42, bodyZ + bodyLen * 0.12, 0.35);
   }
 
+  // Băng đạn mở rộng / nạp nhanh (chi tiết nhìn thấy)
+  if (s.mag !== 'none' && lo.mag === 'extended') {
+    const ey = s.mag === 'lmg' ? -s.h * 0.62 : -s.h * 0.68;
+    box(g, s.mag === 'lmg' ? 0.1 : 0.048, 0.09, s.mag === 'lmg' ? 0.12 : 0.06, poly, 0, ey, bodyZ + bodyLen * 0.1);
+    box(g, s.mag === 'lmg' ? 0.104 : 0.052, 0.012, s.mag === 'lmg' ? 0.124 : 0.064, accentMetal, 0, ey - 0.05, bodyZ + bodyLen * 0.1);
+  } else if (s.mag !== 'none' && lo.mag === 'fast') {
+    box(g, 0.05, 0.016, 0.062, accentMetal, 0, -s.h * 0.52, bodyZ + bodyLen * 0.1);
+  }
+
+  // Móc treo trang trí
+  if (lo.charm !== 'none') {
+    const cx = s.w / 2 + 0.012;
+    const cz = bodyZ + bodyLen * 0.32;
+    cyl(g, 0.0025, 0.0025, 0.055, darkSteel, cx, s.h * 0.06, cz, 'y', 6);
+    if (lo.charm === 'bullet') {
+      const gold = mat(0xd8a94a, 0.9, 0.25);
+      cyl(g, 0.009, 0.007, 0.04, gold, cx, s.h * 0.06 - 0.045, cz, 'y', 10);
+      cyl(g, 0.005, 0.009, 0.012, gold, cx, s.h * 0.06 - 0.068, cz, 'y', 10);
+    } else {
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.016),
+        new THREE.MeshStandardMaterial({ color: 0xc23a2e, metalness: 0.7, roughness: 0.3 }),
+      );
+      star.position.set(cx, s.h * 0.06 - 0.055, cz);
+      star.rotation.z = Math.PI / 4;
+      g.add(star);
+    }
+  }
+
   // Cửa thoát vỏ, tay kéo khóa nòng, cần chọn chế độ bắn
   box(g, 0.004, 0.02, 0.06, darkSteel, s.w / 2 + 0.002, s.h * 0.12, bodyZ + bodyLen * 0.12);
   box(g, 0.01, 0.014, 0.05, accentMetal, -s.w / 2 - 0.007, s.h * 0.17, bodyZ + bodyLen * 0.3);
@@ -329,7 +505,7 @@ export function buildGunModel(def) {
 
   // Kính ngắm
   let sightY;
-  if (s.scope) {
+  if (optic === 'scope') {
     sightY = railY + 0.088;
     const scopeLen = s.len * 0.4;
     const scopeZ = bodyZ - s.len * 0.02;
@@ -352,7 +528,7 @@ export function buildGunModel(def) {
     );
     lens.position.set(0, sightY, scopeZ + scopeLen / 2 + 0.04);
     g.add(lens);
-  } else if (id === 'rifle' || id === 'smg' || id === 'lmg') {
+  } else if (optic === 'reddot') {
     // Red dot sight
     sightY = railY + 0.062;
     const dotZ = bodyZ + bodyLen * 0.16;
@@ -420,7 +596,7 @@ export function buildGunModel(def) {
   }
   if (bolt) parts.bolt = { mesh: bolt, baseZ: bolt.position.z, travel: 0.028 };
 
-  const ads = new THREE.Vector3(0, -sightY, s.scope ? -0.3 : -0.35);
+  const ads = new THREE.Vector3(0, -sightY, optic === 'scope' ? -0.3 : -0.35);
   return { group: g, muzzle, ads, parts };
 }
 

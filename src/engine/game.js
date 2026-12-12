@@ -11,6 +11,7 @@ import { Effects } from './effects.js';
 import { Physics } from './physics.js';
 import { Player } from './player.js';
 import { WeaponSystem } from './weaponSystem.js';
+import { EquipmentSystem } from './equipment.js';
 import { BotManager, BOT_DIFFICULTIES } from './bots.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
@@ -195,6 +196,16 @@ export class Game {
       physics: this.physics,
       game: this,
     });
+
+    this.equipment = new EquipmentSystem({
+      game: this,
+      player: this.player,
+      audio: this.audio,
+      effects: this.effects,
+      physics: this.physics,
+      hud: this.hud,
+      vmScene: this.vmScene,
+    });
   }
 
   /** Chuyển bản đồ: bật nhóm mesh mới, đổi sương mù, va chạm và vật thể vật lý. */
@@ -302,9 +313,11 @@ export class Game {
 
     const spawn = this.world.randomSpawn(this.player.char.pos, 0);
     this.player.spawn(spawn);
+    this.weapons.applyLoadouts(this.settings.loadouts);
     this.weapons.switchLock = !mode.weaponFree;
     this.weapons.refillAll();
     this.weapons.equip(mode.startSlot ?? this.slotForWeapon(opts.weapon), true);
+    this.equipment.reset();
 
     this.bots.spawn(mode.bots, this.player, opts.difficulty || this.settings.difficulty);
     const diff = BOT_DIFFICULTIES[this.bots.difficulty] || BOT_DIFFICULTIES.normal;
@@ -375,9 +388,11 @@ export class Game {
 
     const spawn = this.world.randomSpawn(null, 0);
     this.player.spawn(spawn);
+    this.weapons.applyLoadouts(this.settings.loadouts);
     this.weapons.switchLock = false;
     this.weapons.refillAll();
     this.weapons.equip(2, true);
+    this.equipment.reset();
 
     this.hud.show(true);
     this.hud.setMode(this.onlineModeLabel(welcome.players.length));
@@ -864,6 +879,19 @@ export class Game {
     }
   }
 
+  /** Lựu đạn choáng: bot gần đó bị mù loạng choạng trong thời gian ngắn. */
+  flashBots(pos, radius = 9, duration = 3) {
+    for (const bot of this.bots.bots) {
+      if (!bot.fighter.alive) continue;
+      const d = bot.fighter.pos.distanceTo(pos);
+      if (d >= radius) continue;
+      const falloff = 1 - d / radius;
+      bot.stunTimer = Math.max(bot.stunTimer || 0, duration * (0.4 + falloff * 0.6));
+      bot.aimErrX = rand(-1, 1);
+      bot.aimErrY = rand(-1, 1);
+    }
+  }
+
   onLocalFire(origin, dir, weaponId) {
     if (this.mode === 'online' && this.network) {
       this.network.sendFire(origin, dir, weaponId);
@@ -894,6 +922,7 @@ export class Game {
     const spawn = this.chooseSpawn();
     this.player.spawn(spawn);
     this.weapons.refillAll();
+    this.equipment.reset();
     this.hud.showRespawn(false);
     this.hud.setHealth(100);
     this.hud.toast('Hồi sinh!', 1200);
@@ -957,6 +986,7 @@ export class Game {
     this.player.move(dt, this.input);
     this.player.updateCamera(dt);
     this.weapons.update(dt, this.input, this.player, this);
+    this.equipment.update(dt, this.input, this);
 
     if (this.mode === 'solo') {
       this.bots.update(dt, this.player);

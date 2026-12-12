@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WEAPONS, buildGunModel, HIP_POS } from './weapons.js';
+import { WEAPONS, buildGunModel, computeWeaponStats, DEFAULT_LOADOUT, HIP_POS } from './weapons.js';
 import { raycastAABB } from './collision.js';
 import { clamp, damp, lerp, rand } from '../util.js';
 
@@ -17,21 +17,7 @@ export class WeaponSystem {
 
     this.vmCamera = new THREE.PerspectiveCamera(55, 1, 0.01, 12);
 
-    this.slots = WEAPONS.map((def) => {
-      const { group, muzzle, ads, parts } = buildGunModel(def);
-      group.visible = false;
-      group.matrixAutoUpdate = true;
-      vmScene.add(group);
-      return {
-        def,
-        mag: def.magSize,
-        reserve: def.reserveAmmo,
-        group,
-        muzzle,
-        ads,
-        parts,
-      };
-    });
+    this.slots = WEAPONS.map((def) => this._makeSlot(def));
 
     this.slotIndex = 2;
     this.lastSlot = 2;
@@ -48,6 +34,7 @@ export class WeaponSystem {
     this.swayY = 0;
     this.sprintPose = 0;
     this.drawT = 1;
+    this.throwPose = 0;
     this.prevLeft = false;
     this.flashTime = 0;
     this.raycaster = new THREE.Raycaster();
@@ -98,6 +85,69 @@ export class WeaponSystem {
     return this.current.def;
   }
 
+  get stats() {
+    return this.current.stats;
+  }
+
+  _loadoutFor(weaponId) {
+    const saved = (this.game.settings && this.game.settings.loadouts && this.game.settings.loadouts[weaponId]) || {};
+    return { ...DEFAULT_LOADOUT, ...saved };
+  }
+
+  _makeSlot(def, loadoutOverride = null) {
+    const loadout = loadoutOverride || this._loadoutFor(def.id);
+    const { group, muzzle, ads, parts } = buildGunModel(def, loadout);
+    group.visible = false;
+    group.matrixAutoUpdate = true;
+    this.vmScene.add(group);
+    return {
+      def,
+      loadout,
+      stats: computeWeaponStats(def, loadout),
+      mag: computeWeaponStats(def, loadout).magSize,
+      reserve: def.reserveAmmo,
+      group,
+      muzzle,
+      ads,
+      parts,
+    };
+  }
+
+  _disposeSlot(slot) {
+    this.vmScene.remove(slot.group);
+    slot.group.traverse((o) => {
+      if (o.isMesh && o.geometry) o.geometry.dispose();
+    });
+  }
+
+  setLoadout(weaponId, loadout) {
+    const index = this.slots.findIndex((s) => s.def.id === weaponId);
+    if (index < 0) return;
+    const old = this.slots[index];
+    const lo = { ...DEFAULT_LOADOUT, ...loadout };
+    const next = this._makeSlot(old.def, lo);
+    next.loadout = lo;
+    next.stats = computeWeaponStats(old.def, lo);
+    next.mag = Math.min(old.mag, next.stats.magSize);
+    next.reserve = old.reserve;
+    next.group.visible = index === this.slotIndex;
+    this._disposeSlot(old);
+    this.slots[index] = next;
+    if (index === this.slotIndex) {
+      this.reloading = false;
+      this.reloadTimer = 0;
+      this.hud.setWeapon(next.stats, next.mag, next.reserve);
+    }
+  }
+
+  /** Đồng bộ toàn bộ loadout từ settings trước khi vào trận. */
+  applyLoadouts(loadouts) {
+    for (const def of WEAPONS) {
+      const lo = { ...DEFAULT_LOADOUT, ...((loadouts && loadouts[def.id]) || {}) };
+      this.setLoadout(def.id, lo);
+    }
+  }
+
   equip(index, instant = false) {
     if (index < 0 || index >= this.slots.length) return;
     if (index === this.slotIndex && !instant) return;
@@ -112,7 +162,7 @@ export class WeaponSystem {
     for (let i = 0; i < this.slots.length; i++) {
       this.slots[i].group.visible = i === index;
     }
-    if (this.hud) this.hud.setWeapon(this.def, this.current.mag, this.current.reserve);
+    if (this.hud) this.hud.setWeapon(this.current.stats, this.current.mag, this.current.reserve);
   }
 
   switchTo(index) {
@@ -130,7 +180,7 @@ export class WeaponSystem {
 
   startReload() {
     const slot = this.current;
-    if (this.reloading || slot.mag >= slot.def.magSize || slot.reserve <= 0) return;
+    if (this.reloading || slot.mag >= slot.stats.magSize || slot.reserve <= 0) return;
     this.reloading = true;
     this.reloadTimer = 0;
     this.inspecting = false;
@@ -139,20 +189,20 @@ export class WeaponSystem {
 
   refillAll() {
     for (const s of this.slots) {
-      s.mag = s.def.magSize;
+      s.mag = s.stats.magSize;
       s.reserve = s.def.reserveAmmo;
     }
     this.reloading = false;
     this.reloadTimer = 0;
     this.adsProgress = 0;
     this.player.adsProgress = 0;
-    if (this.hud) this.hud.setWeapon(this.def, this.current.mag, this.current.reserve);
+    if (this.hud) this.hud.setWeapon(this.current.stats, this.current.mag, this.current.reserve);
   }
 
   update(dt, input, player, game) {
     const alive = player.alive && game.active;
     const slot = this.current;
-    const def = slot.def;
+    const def = slot.stats;
 
     // Đổi súng
     if (alive) {
@@ -273,9 +323,10 @@ export class WeaponSystem {
   }
 
   updateViewmodel(dt, player) {
-    const def = this.def;
+    const def = this.current.stats;
     const slot = this.current;
     const g = slot.group;
+    this.throwPose = damp(this.throwPose, 0, 9, dt);
 
     const hip = HIP_POS;
     const ads = slot.ads;
@@ -303,6 +354,11 @@ export class WeaponSystem {
     // Giật súng
     pz += this.kick * 0.045;
     py += this.kick * 0.006;
+
+    // Động tác ném thiết bị
+    px += this.throwPose * 0.04;
+    py -= this.throwPose * 0.13;
+    pz += this.throwPose * 0.06;
 
     // Hạ súng khi nạp
     let reloadDip = 0;
@@ -336,9 +392,9 @@ export class WeaponSystem {
 
     g.position.set(px, py, pz);
     g.rotation.set(
-      -0.02 - this.kick * 0.03 + this.sprintPose * 0.22 + this.swayY * 1.6 - reloadRot * 0.35 + inspectPitch,
+      -0.02 - this.kick * 0.03 + this.sprintPose * 0.22 + this.swayY * 1.6 - reloadRot * 0.35 + inspectPitch + this.throwPose * 0.6,
       -0.035 + this.swayX * 2.2 + inspectYaw,
-      -0.02 + this.sprintPose * 0.55 + reloadRot + inspectRoll,
+      -0.02 + this.sprintPose * 0.55 + reloadRot + inspectRoll + this.throwPose * 0.3,
     );
 
     // Ẩn súng khi đang soi kính ngắm
@@ -369,7 +425,7 @@ export class WeaponSystem {
 
   fire(player, game) {
     const slot = this.current;
-    const def = slot.def;
+    const def = slot.stats;
     slot.mag -= 1;
     this.cooldown = 60 / def.rpm;
     this.kick = Math.min(1.6, this.kick + (def.recoil > 0.04 ? 1.3 : 0.75));
@@ -390,7 +446,7 @@ export class WeaponSystem {
       .addScaledVector(right, 0.12)
       .addScaledVector(up, -0.08);
 
-    this.audio.shot(def, { self: true });
+    this.audio.shot(def, { self: true, suppressed: !!def.suppressed });
     this.effects.muzzleFlash(muzzleWorld, def.tracer);
     this.physics.spawnCasing(muzzleWorld, forward);
     player.addRecoil(def.recoil, rand(-1, 1) * def.recoilYaw, def.recoil > 0.04 ? 0.55 : 0.16);

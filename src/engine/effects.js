@@ -226,6 +226,45 @@ export class Effects {
     s.maxLife = life;
     s.vel.set(rand(-0.3, 0.3), rise, rand(-0.3, 0.3));
     s.baseScale = scale;
+    s.baseOpacity = opacity;
+  }
+
+  /** Quả khói: nhiều cụm bám quanh điểm nổ tạo màn che lớn. */
+  smokeCloud(point, { radius = 4.5, life = 6 } = {}) {
+    for (let i = 0; i < 26; i++) {
+      const a = rand(0, Math.PI * 2);
+      const r = Math.sqrt(Math.random()) * radius;
+      const p = new THREE.Vector3(
+        point.x + Math.cos(a) * r,
+        point.y + rand(0.15, 2.4),
+        point.z + Math.sin(a) * r,
+      );
+      this.smoke(p, {
+        scale: rand(1.15, 2.1),
+        life: life * rand(0.75, 1.1),
+        opacity: rand(0.4, 0.62),
+        rise: rand(0.12, 0.45),
+      });
+    }
+  }
+
+  /** Chớp sáng trắng của lựu đạn choáng. */
+  flashbang(point) {
+    const mat = new THREE.SpriteMaterial({
+      map: this.flashPool[0].sprite.material.map,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.copy(point);
+    sprite.scale.setScalar(1.4);
+    this.scene.add(sprite);
+    if (!this.flashFx) this.flashFx = [];
+    this.flashFx.push({ sprite, t: 0, life: 0.4 });
   }
 
   muzzleFlash(point, color = 0xffa64d) {
@@ -358,8 +397,25 @@ export class Effects {
       }
       const k = s.life / s.maxLife;
       s.sprite.position.addScaledVector(s.vel, dt);
-      s.sprite.material.opacity = 0.5 * k;
+      s.sprite.material.opacity = (s.baseOpacity ?? 0.5) * k;
       s.sprite.scale.setScalar(s.baseScale * (1.7 - k * 0.7));
+    }
+
+    // Flashbang bursts
+    if (this.flashFx) {
+      for (let i = this.flashFx.length - 1; i >= 0; i--) {
+        const f = this.flashFx[i];
+        f.t += dt;
+        const k = f.t / f.life;
+        if (k >= 1) {
+          this.scene.remove(f.sprite);
+          f.sprite.material.dispose();
+          this.flashFx.splice(i, 1);
+          continue;
+        }
+        f.sprite.scale.setScalar(1.4 + k * 8);
+        f.sprite.material.opacity = 0.95 * (1 - k) ** 1.5;
+      }
     }
 
     // Muzzle flashes

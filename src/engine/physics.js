@@ -90,13 +90,18 @@ export class Physics {
     this.casings.push({ mesh, body, life: 8 });
   }
 
-  spawnGrenade(position, dir, onExplode) {
+  spawnGrenade(position, dir, onExplode, opts = {}) {
+    const { speed = 30, fuse = 2.6, color = 0 } = opts;
     if (this.grenades.length > 10) {
       const old = this.grenades.shift();
       this.scene.remove(old.mesh);
       this.world.removeBody(old.body);
     }
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), GRENADE_MESH_MAT);
+    const meshMat =
+      color === 0
+        ? GRENADE_MESH_MAT
+        : new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.5, emissive: color, emissiveIntensity: 0.15 });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), meshMat);
     mesh.castShadow = true;
     this.scene.add(mesh);
 
@@ -108,12 +113,11 @@ export class Physics {
       linearDamping: 0.02,
       angularDamping: 0.15,
     });
-    const speed = 30;
     body.velocity.set(dir.x * speed, dir.y * speed + 1.2, dir.z * speed);
     body.angularVelocity.set(rand(-8, 8), rand(-8, 8), rand(-8, 8));
     this.world.addBody(body);
 
-    const g = { mesh, body, fuse: 2.6, life: 2.62, onExplode, exploded: false };
+    const g = { mesh, body, fuse, life: fuse + 0.02, onExplode, exploded: false };
     this.grenades.push(g);
     return g;
   }

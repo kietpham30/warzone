@@ -1,5 +1,6 @@
 const BLOCK_DEFAULT = new Set([
-  'Space', 'Tab', 'KeyR', 'KeyQ', 'KeyE', 'KeyC', 'ControlLeft', 'ShiftLeft', 'Digit1', 'Digit2',
+  'Space', 'Tab', 'KeyR', 'KeyQ', 'KeyE', 'KeyC', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyV',
+  'ControlLeft', 'ShiftLeft', 'Digit1', 'Digit2',
   'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7',
 ]);
 

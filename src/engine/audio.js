@@ -171,12 +171,12 @@ export class AudioEngine {
     osc.stop(t0 + dur + 0.05);
   }
 
-  shot(def, { pan = 0, distance = 0, self = true } = {}) {
+  shot(def, { pan = 0, distance = 0, self = true, suppressed = false } = {}) {
     if (!this.ctx) return;
     const s = def.sound;
     const atten = self ? 1 : Math.max(0.08, 1 - distance / 85);
-    const lowpass = self ? 20000 : 2600;
-    const base = s.gain * atten;
+    const lowpass = suppressed ? (self ? 2400 : 1200) : self ? 20000 : 2600;
+    const base = s.gain * atten * (suppressed ? 0.55 : 1);
 
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -218,6 +218,20 @@ export class AudioEngine {
     this.noise({ dur: 0.9, gain: 0.9 * atten, freq: 420, q: 0.6, type: 'lowpass', pan, attack: 0.01 });
     this.noise({ dur: 0.35, gain: 0.5 * atten, freq: 1800, q: 0.7, type: 'bandpass', pan });
     this.tone({ freq: 58, slideTo: 30, dur: 0.7, gain: 0.5 * atten, type: 'sine', pan });
+  }
+
+  flashbang({ pan = 0, distance = 0 } = {}) {
+    if (!this.ctx) return;
+    const atten = Math.max(0.12, 1 - distance / 70);
+    this.noise({ dur: 0.18, gain: 0.7 * atten, freq: 3000, q: 0.8, type: 'bandpass', pan });
+    this.tone({ freq: 2400, slideTo: 900, dur: 0.45, gain: 0.22 * atten, type: 'sine', pan });
+    this.tone({ freq: 90, dur: 0.7, gain: 0.4 * atten, type: 'sine', pan, delay: 0.02 });
+  }
+
+  smokePop({ pan = 0 } = {}) {
+    if (!this.ctx) return;
+    this.noise({ dur: 0.4, gain: 0.4, freq: 800, q: 0.6, type: 'lowpass', pan });
+    this.noise({ dur: 0.25, gain: 0.2, freq: 2200, q: 0.8, type: 'bandpass', pan, delay: 0.06 });
   }
 
   reloadStart(def) {

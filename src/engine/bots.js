@@ -134,6 +134,7 @@ export class BotManager {
         diffKey: this.difficulty,
         char: new Character(this.world.colliders, { radius: 0.36, standHeight: 1.8, walkSpeed: 4.6, sprintSpeed: 6.4 }),
         deadTimer: 0,
+        stunTimer: 0,
 
         // di chuyển / tuần tra
         waypoint: null,
@@ -268,6 +269,7 @@ export class BotManager {
     bot.jumpWish = false;
     bot.stuckTimer = 0;
     bot.lastPos.copy(spawn.pos);
+    bot.stunTimer = 0;
 
     bot.fireTimer = rand(0.6, 1.6);
     bot.burstLeft = randInt(bot.diff.burst[0], bot.diff.burst[1]);
@@ -393,6 +395,19 @@ export class BotManager {
     const f = bot.fighter;
     const weapon = bot.weapon;
     const preset = bot.diff;
+
+    // Bị lựu đạn choáng: loạng choạng, không ngắm bắn
+    if (bot.stunTimer > 0) {
+      bot.stunTimer -= dt;
+      bot.fireTimer = Math.max(bot.fireTimer, 0.3);
+      bot.reactTimer = Math.max(bot.reactTimer, 0.2);
+      bot.char.yaw += rand(-1.6, 1.6) * dt;
+      bot.char.update(dt, rand(-0.5, 0.5), rand(-0.5, 0.5), { sprint: false, crouch: false, jump: false });
+      f.pos.copy(bot.char.pos);
+      f.moveSpeed = bot.char.speed;
+      f.yaw = bot.char.yaw;
+      return;
+    }
 
     bot.targetTimer -= dt;
     let target = this.targetOf(bot, player);

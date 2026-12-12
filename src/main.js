@@ -3,7 +3,7 @@ import { AudioEngine } from './engine/audio.js';
 import { Game } from './engine/game.js';
 import { MODES, MODE_IDS } from './engine/modes.js';
 import { MAPS, MAP_IDS } from './engine/maps.js';
-import { WEAPONS, WEAPON_BY_ID } from './engine/weapons.js';
+import { WEAPONS, WEAPON_BY_ID, ATTACHMENTS, DEFAULT_LOADOUT, computeWeaponStats } from './engine/weapons.js';
 import { dataService } from './supabase.js';
 import { sanitizeName } from './util.js';
 
@@ -19,6 +19,7 @@ const DEFAULTS = {
   map: 'industrial',
   mode: 'practice',
   weapon: 'rifle',
+  loadouts: {},
 };
 
 function loadSettings() {
@@ -116,6 +117,51 @@ function setMenuStatus(msg, isError = false) {
 
 // ---------------------------------------------------------------- play setup
 
+const ATTACH_ORDER = ['optic', 'muzzle', 'grip', 'mag', 'skin', 'charm'];
+
+function currentLoadout(weaponId) {
+  const saved = (settings.loadouts && settings.loadouts[weaponId]) || {};
+  const lo = { ...DEFAULT_LOADOUT, ...saved };
+  for (const [slot, cat] of Object.entries(ATTACHMENTS)) {
+    if (!cat.options.some((o) => o.id === lo[slot])) lo[slot] = DEFAULT_LOADOUT[slot];
+  }
+  return lo;
+}
+
+function buildAttachmentUI() {
+  const wrap = $('#attach-grid');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  for (const slot of ATTACH_ORDER) {
+    const cat = ATTACHMENTS[slot];
+    const row = document.createElement('div');
+    row.className = 'attach-row';
+    const label = document.createElement('span');
+    label.className = 'attach-label';
+    label.textContent = cat.label;
+    const opts = document.createElement('div');
+    opts.className = 'attach-opts';
+    for (const opt of cat.options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'attach-btn';
+      btn.textContent = opt.name;
+      btn.dataset.attachSlot = slot;
+      btn.dataset.attachOpt = opt.id;
+      opts.appendChild(btn);
+    }
+    row.append(label, opts);
+    wrap.appendChild(row);
+  }
+}
+
+function syncAttachmentUI() {
+  const lo = currentLoadout(settings.weapon);
+  $$('#attach-grid [data-attach-slot]').forEach((btn) => {
+    btn.classList.toggle('active', lo[btn.dataset.attachSlot] === btn.dataset.attachOpt);
+  });
+}
+
 function buildPlayUI() {
   const modeWrap = $('#mode-cards');
   modeWrap.innerHTML = '';
@@ -195,14 +241,16 @@ function syncPlayUI() {
 
   const mode = MODES[settings.mode];
   $('#weapon-note').textContent = mode.weaponFree ? '(tự do đổi súng trong trận)' : '(Gun Game tự lên cấp súng)';
-  const w = WEAPON_BY_ID[settings.weapon];
+  const w = computeWeaponStats(WEAPON_BY_ID[settings.weapon], currentLoadout(settings.weapon));
   const pellets = w.pellets > 1 ? ` × ${w.pellets}` : '';
   $('#weapon-info').innerHTML =
     `<span>Sát thương <b>${w.damage}${pellets}</b></span>` +
     `<span>Nhịp bắn <b>${w.rpm}</b>/phút</span>` +
     `<span>Băng đạn <b>${w.magSize}</b></span>` +
     `<span>Nạp <b>${Number(w.reloadTime).toFixed(1)}s</b></span>` +
-    `<span>Headshot <b>×${w.headshotMult ?? 2}</b></span>`;
+    `<span>Headshot <b>×${w.headshotMult ?? 2}</b></span>` +
+    (w.suppressed ? '<span><b>Đã giảm thanh</b></span>' : '');
+  syncAttachmentUI();
   if ($('#lan-map').value !== settings.map) $('#lan-map').value = settings.map;
   syncDifficultyUI();
 }
@@ -558,6 +606,20 @@ document.addEventListener('click', (e) => {
     syncPlayUI();
     return;
   }
+  const attachBtn = e.target.closest('[data-attach-opt]');
+  if (attachBtn) {
+    const slot = attachBtn.dataset.attachSlot;
+    const opt = attachBtn.dataset.attachOpt;
+    if (!settings.loadouts) settings.loadouts = {};
+    const lo = currentLoadout(settings.weapon);
+    lo[slot] = opt;
+    settings.loadouts[settings.weapon] = lo;
+    persistSettings();
+    if (game.weapons) game.weapons.setLoadout(settings.weapon, lo);
+    audio.uiClick();
+    syncPlayUI();
+    return;
+  }
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
@@ -640,6 +702,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 buildPlayUI();
+buildAttachmentUI();
 syncPlayUI();
 syncSettingsUI();
 setMenuStatus('');
