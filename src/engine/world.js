@@ -11,6 +11,45 @@ function cachedTex(key, make) {
   return TEX_CACHE.get(key);
 }
 
+const PROP_MAT_CACHE = new Map();
+function propMat(color, metalness = 0.65, roughness = 0.45) {
+  const key = `${color}-${metalness}-${roughness}`;
+  if (!PROP_MAT_CACHE.has(key)) {
+    PROP_MAT_CACHE.set(
+      key,
+      new THREE.MeshStandardMaterial({ color, metalness, roughness, envMapIntensity: 1.15 }),
+    );
+  }
+  return PROP_MAT_CACHE.get(key);
+}
+
+const SIGN_CACHE = new Map();
+function signTexture(text, bg, fg) {
+  const key = `${text}|${bg}|${fg}`;
+  if (SIGN_CACHE.has(key)) return SIGN_CACHE.get(key);
+  const w = 512;
+  const h = 192;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = fg;
+  ctx.lineWidth = 7;
+  ctx.strokeRect(9, 9, w - 18, h - 18);
+  ctx.fillStyle = fg;
+  ctx.font = `bold ${Math.floor(h * 0.42)}px "Arial Black", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, w / 2, h / 2 + 4);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  SIGN_CACHE.set(key, tex);
+  return tex;
+}
+
 function canvasTexture(size, draw, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
   c.width = size;
@@ -652,6 +691,311 @@ export class World {
     bulb.position.set(pos[0], pos[1], pos[2]);
     this.group.add(bulb);
     return light;
+  }
+
+  /** Ống kim loại nối nhiều điểm (tường, trần, sàn). */
+  addPipe(points, radius = 0.12, color = 0x6a7178) {
+    const mat = propMat(color, 0.88, 0.34);
+    const group = new THREE.Group();
+    const up = new THREE.Vector3(0, 1, 0);
+    const pts = points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = dir.length();
+      if (len < 0.01) continue;
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), mat);
+      seg.position.copy(a).addScaledVector(dir, 0.5);
+      seg.quaternion.setFromUnitVectors(up, dir.clone().normalize());
+      seg.castShadow = true;
+      seg.receiveShadow = true;
+      group.add(seg);
+    }
+    for (let i = 1; i < pts.length - 1; i++) {
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.18, 10, 8), mat);
+      joint.position.copy(pts[i]);
+      group.add(joint);
+    }
+    this.group.add(group);
+    return group;
+  }
+
+  addValve(x, y, z, rotY = 0, color = 0xb5471f) {
+    const g = new THREE.Group();
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 8, 16), propMat(color, 0.5, 0.6));
+    g.add(wheel);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.18, 8), propMat(0x2a2e32, 0.8, 0.4));
+    stem.rotation.x = Math.PI / 2;
+    stem.position.z = -0.09;
+    g.add(stem);
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    this.group.add(g);
+  }
+
+  addSign(x, y, z, w, h, text, opts = {}) {
+    const { bg = '#14181d', fg = '#ffb347', rotY = 0, glow = false } = opts;
+    const tex = signTexture(text, bg, fg);
+    const mat = glow
+      ? new THREE.MeshBasicMaterial({ map: tex })
+      : new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.7,
+          metalness: 0.1,
+          emissive: new THREE.Color(fg).multiplyScalar(0.06),
+        });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotY;
+    this.group.add(mesh);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, h * 1.12, 0.05), propMat(0x101316, 0.5, 0.7));
+    back.position.set(x, y, z);
+    back.rotation.y = rotY;
+    back.translateZ(-0.035);
+    this.group.add(back);
+  }
+
+  /** Dây cáp võng giữa 2 điểm. */
+  addWire(from, to, sag = 0.7) {
+    const a = new THREE.Vector3(from[0], from[1], from[2]);
+    const b = new THREE.Vector3(to[0], to[1], to[2]);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    mid.y -= sag;
+    const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.017, 4, false), propMat(0x0d0f11, 0.3, 0.85));
+    this.group.add(mesh);
+  }
+
+  /** Cục nóng gắn tường. */
+  addAC(x, y, z, rotY = 0) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 0.5), propMat(0x9aa2a6, 0.55, 0.55));
+    body.castShadow = true;
+    g.add(body);
+    const grill = new THREE.Mesh(new THREE.CircleGeometry(0.26, 20), propMat(0x20262b, 0.4, 0.8));
+    grill.position.set(0, 0, 0.255);
+    g.add(grill);
+    const bladeMat = propMat(0x3a434a, 0.5, 0.6);
+    for (let i = 0; i < 3; i++) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.035, 0.02), bladeMat);
+      blade.position.set(0, -0.18 + i * 0.18, 0.26);
+      g.add(blade);
+    }
+    const bracketMat = propMat(0x3c4348, 0.8, 0.4);
+    for (const s of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.55), bracketMat);
+      arm.position.set(s * 0.5, -0.42, -0.05);
+      g.add(arm);
+    }
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    this.group.add(g);
+  }
+
+  /** Pallet gỗ, stack = số lớp chồng thêm. */
+  addPallet(x, z, rotY = 0, stack = 0) {
+    const wood = this.materials.crate;
+    const g = new THREE.Group();
+    for (let layer = 0; layer <= stack; layer++) {
+      const y = layer * 0.16;
+      for (let i = 0; i < 3; i++) {
+        const runner = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.07, 0.14), wood);
+        runner.position.set(0, y + 0.035, -0.45 + i * 0.45);
+        g.add(runner);
+      }
+      for (let i = 0; i < 5; i++) {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 1.05), wood);
+        plank.position.set(-0.52 + i * 0.26, y + 0.095, 0);
+        g.add(plank);
+      }
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    g.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    this.group.add(g);
+    this.colliders.push({
+      min: new THREE.Vector3(x - 0.7, 0, z - 0.55),
+      max: new THREE.Vector3(x + 0.7, 0.14 + stack * 0.16, z + 0.55),
+      surface: 'wood',
+    });
+  }
+
+  addTires(x, z, count = 3) {
+    const rubber = propMat(0x14171a, 0.05, 0.95);
+    const geo = new THREE.TorusGeometry(0.34, 0.14, 10, 18);
+    for (let i = 0; i < count; i++) {
+      const tire = new THREE.Mesh(geo, rubber);
+      tire.rotation.x = Math.PI / 2;
+      tire.position.set(x + (i % 2 ? 0.08 : -0.06), 0.14 + i * 0.2, z + (i % 2 ? -0.07 : 0.05));
+      tire.castShadow = true;
+      tire.receiveShadow = true;
+      this.group.add(tire);
+    }
+    this.colliders.push({
+      min: new THREE.Vector3(x - 0.5, 0, z - 0.5),
+      max: new THREE.Vector3(x + 0.5, 0.24 + count * 0.2, z + 0.5),
+      surface: 'concrete',
+    });
+  }
+
+  /** Bồn nước đặt trên mái; y là cao độ mặt mái. */
+  addWaterTank(x, y, z, r = 1.1, h = 2) {
+    const mat = propMat(0x5d6a70, 0.6, 0.45);
+    const legMat = propMat(0x2f363a, 0.8, 0.4);
+    const cy = y + 0.5 + h / 2;
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 18), mat);
+    tank.position.set(x, cy, z);
+    tank.castShadow = true;
+    tank.receiveShadow = true;
+    this.group.add(tank);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 1.02, 0.35, 18), mat);
+    cap.position.set(x, cy + h / 2 + 0.17, z);
+    cap.castShadow = true;
+    this.group.add(cap);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 0.12), legMat);
+        leg.position.set(x + sx * r * 0.72, y + 0.28, z + sz * r * 0.72);
+        this.group.add(leg);
+      }
+    }
+    this.addPipe(
+      [
+        [x + r * 0.9, y + 0.9, z],
+        [x + r * 0.9, y + 0.1, z],
+        [x + r * 0.9 + 0.6, y + 0.1, z],
+      ],
+      0.07,
+      0x6a7178,
+    );
+    this.colliders.push({
+      min: new THREE.Vector3(x - r, y + 0.35, z - r),
+      max: new THREE.Vector3(x + r, cy + h / 2, z + r),
+      surface: 'metal',
+    });
+  }
+
+  /** Xe tải tiếp liệu dọc trục X. */
+  addTruck(x, z, color = 0x55603f) {
+    const g = new THREE.Group();
+    const bodyMat = propMat(color, 0.45, 0.6);
+    const dark = propMat(0x1a1d1f, 0.3, 0.8);
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.5, 2.2), dark);
+    chassis.position.set(0, 0.75, 0);
+    g.add(chassis);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.7, 2.15), bodyMat);
+    cab.position.set(2.3, 1.8, 0);
+    g.add(cab);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.85, 2.05), bodyMat);
+    hood.position.set(3.7, 1.25, 0);
+    g.add(hood);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 4.3, 16), propMat(0x7d8570, 0.5, 0.55));
+    tank.rotation.z = Math.PI / 2;
+    tank.position.set(-1.1, 2.15, 0);
+    g.add(tank);
+    const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.32, 14);
+    for (const wx of [3.4, -2.9, -1.3]) {
+      for (const wz of [-1.1, 1.1]) {
+        const wheel = new THREE.Mesh(wheelGeo, dark);
+        wheel.rotation.x = Math.PI / 2;
+        wheel.position.set(wx, 0.48, wz);
+        g.add(wheel);
+      }
+    }
+    g.position.set(x, 0, z);
+    g.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    this.group.add(g);
+    this.colliders.push({
+      min: new THREE.Vector3(x - 3.5, 0, z - 1.2),
+      max: new THREE.Vector3(x + 4.5, 3.2, z + 1.2),
+      surface: 'metal',
+    });
+  }
+
+  addAntenna(x, z, h = 8) {
+    const mat = propMat(0x4a5257, 0.75, 0.45);
+    const g = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, h, 0.1), mat);
+        leg.position.set(sx * 0.45, h / 2, sz * 0.45);
+        g.add(leg);
+      }
+    }
+    for (let y = 1.4; y <= h - 0.4; y += 1.5) {
+      for (const rot of [0, Math.PI / 2]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.06), mat);
+        bar.position.set(0, y, 0);
+        bar.rotation.y = rot;
+        g.add(bar);
+      }
+    }
+    const dish = new THREE.Mesh(new THREE.CircleGeometry(0.55, 18), propMat(0x9aa2a6, 0.6, 0.4));
+    dish.position.set(0.4, h - 0.9, 0);
+    dish.rotation.y = -Math.PI / 3;
+    g.add(dish);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
+    beacon.position.set(0, h + 0.06, 0);
+    g.add(beacon);
+    g.traverse((o) => {
+      if (o.isMesh) o.castShadow = true;
+    });
+    g.position.set(x, 0, z);
+    this.group.add(g);
+  }
+
+  addTent(x, z, w = 5, d = 4, h = 2.6, rotY = 0) {
+    const canvasMat = propMat(0x4c5341, 0.02, 0.95);
+    const poleMat = propMat(0x333a3d, 0.7, 0.5);
+    const g = new THREE.Group();
+    const wallH = h * 0.55;
+    const angle = Math.atan2(h - wallH, d / 2);
+    const panelLen = Math.sqrt((h - wallH) ** 2 + (d / 2) ** 2);
+    for (const s of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, panelLen), canvasMat);
+      panel.position.set(0, wallH + (h - wallH) / 2, s * d / 4);
+      panel.rotation.x = -s * angle;
+      panel.castShadow = true;
+      g.add(panel);
+    }
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, wallH, 0.08), poleMat);
+        pole.position.set(sx * w / 2, wallH / 2, sz * d / 2);
+        g.add(pole);
+      }
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    this.group.add(g);
+  }
+
+  /** Đèn treo trần, bóng phát sáng (không thêm point light). */
+  addHangingLamp(x, y, z, color = 0xffc06b) {
+    const g = new THREE.Group();
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.2, 6), propMat(0x15181a, 0.4, 0.7));
+    cord.position.y = 0.6;
+    g.add(cord);
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.24, 16, 1, true), propMat(0x2b3136, 0.7, 0.45));
+    shade.rotation.x = Math.PI;
+    shade.position.y = 0.02;
+    g.add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshBasicMaterial({ color }));
+    bulb.position.y = -0.05;
+    g.add(bulb);
+    g.position.set(x, y, z);
+    this.group.add(g);
   }
 
   /** Phòng kín 4 tường, chừa cửa ra vào và mái bằng có thể đứng lên. */

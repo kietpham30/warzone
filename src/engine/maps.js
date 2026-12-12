@@ -134,6 +134,37 @@ function buildIndustrial(world) {
   ];
   barrels.forEach(([x, z], i) => world.addBarrel(x, z, i % 2 ? 0x2f5d7a : 0xb5471f));
 
+  // Chi tiết nhà máy: ống tường, van, dầm trần, biển hiệu
+  world.addPipe([[-43, 6.2, -44.4], [43, 6.2, -44.4]], 0.16, 0x6f767c);
+  world.addPipe([[-43, 5.85, -44.45], [43, 5.85, -44.45]], 0.09, 0x8a5a2e);
+  world.addPipe([[-43, 6.45, 44.4], [43, 6.45, 44.4]], 0.14, 0x2e6a8a);
+  world.addPipe([[-44.4, 6.4, -24], [-44.4, 6.4, 24]], 0.13, 0x6f767c);
+  world.addPipe([[44.35, 6.1, -24], [44.35, 6.1, 24]], 0.1, 0x8a5a2e);
+  world.addValve(-18, 6.2, -44.22, 0);
+  world.addValve(20, 6.2, -44.22, 0);
+  world.addValve(2, 6.45, 44.22, Math.PI);
+  for (const z of [-24, 0, 24]) {
+    world.addBox(0, 8.22, z, 88, 0.3, 0.35, 'metal', { collide: false });
+  }
+  world.addBox(44.25, 5.85, 0, 0.3, 0.14, 48, 'metal', { collide: false });
+  world.addSign(0, 3.9, -44.9, 3.6, 1.5, 'SECTOR 7', { fg: '#ffb347' });
+  world.addSign(30, 3.9, -44.9, 2.2, 1.2, 'KEEP CLEAR', { fg: '#ffcf6b' });
+  world.addSign(0, 3.9, 44.9, 5.2, 1.4, 'CAUTION · FORKLIFTS', { fg: '#ff8a3c', rotY: Math.PI });
+  world.addSign(-44.9, 3.9, 30, 2.4, 1.3, 'BAY 2', { fg: '#46b2ff', rotY: Math.PI / 2 });
+  world.addHangingLamp(-20, 7.1, -24);
+  world.addHangingLamp(20, 7.1, 24);
+  world.addHangingLamp(0, 7.1, 0, 0x9fd0ff);
+
+  // Vật tư, lốp xe, điều hòa trên container
+  world.addPallet(24, 36, 0.2);
+  world.addPallet(-38, 30, -0.15, 1);
+  world.addPallet(5, -36, 0.5);
+  world.addTires(42, 20, 4);
+  world.addTires(-42, -20, 3);
+  world.addAC(18, 3.02, -27);
+  world.addAC(26, 3.02, 14, Math.PI);
+  world.addAC(-27, 5.62, -8);
+
   world.spawns = [
     V(38, 42, -Math.PI * 0.75),
     V(-38, 38, Math.PI * 0.75),
@@ -266,6 +297,27 @@ function buildDesert(world) {
   world.addBarrel(-4, -24, 0x2f5d7a);
   world.addBarrel(18, 32, 0x4a5a3a);
 
+  // Chi tiết căn cứ: tháp ăng-ten, xe tiếp liệu, lều, tấm pin, cột cờ
+  world.addAntenna(28, 34, 8);
+  world.addTruck(-32, -30, 0x5c6547);
+  world.addTent(36, 6, 5.5, 4.5, 2.6, -0.2);
+  solarPanel(world, 16, 3.55, -17);
+  solarPanel(world, 20, 3.55, -13, 0.35);
+  solarPanel(world, -22, 3.75, -18, 0.2);
+  flagPole(world, 8, 34);
+  world.addPipe([[-30, 4.35, 31], [-30, 6.3, 31]], 0.04, 0x3c4348);
+  world.addBox(-27, 4.3, 28.95, 0.85, 0.4, 0.5, 'metal', { collide: false });
+  world.addLightStrip(-27, 4.45, 28.68, 0.7, 0.28, 0.06, 0xfff1c4);
+  // HESCO chắn ngang tuyến giữa đông
+  world.addBox(16, 0, -24, 5, 1.4, 1.2, 'sandbag', { surface: 'concrete' });
+  world.addBox(21.5, 0, -22.5, 1.2, 1.4, 4.5, 'sandbag', { surface: 'concrete' });
+  // Biển hiệu + vật tư
+  world.addSign(0, 3.1, -44.9, 4.6, 1.2, 'RESTRICTED AREA', { fg: '#ffcf6b' });
+  world.addSign(-44.9, 3.1, 0, 2.8, 1.1, 'CHECKPOINT', { fg: '#8fd0ff', rotY: Math.PI / 2 });
+  world.addPallet(34, 26, 0.15);
+  world.addPallet(-38, 12, -0.4);
+  world.addTires(40, 24, 3);
+
   world.spawns = [
     V(38, 42, -Math.PI * 0.75),
     V(-38, 42, Math.PI * 0.75),
@@ -341,6 +393,50 @@ function buildUrban(world) {
   streetLamp(world, 16, -10);
   streetLamp(world, -16, 10);
 
+  // Dây điện võng giữa các cột đèn
+  world.addWire([10.3, 5.25, 16], [16.3, 5.25, -10], 0.9);
+  world.addWire([-16.3, 5.25, 10], [-10.3, 5.25, -16], 0.9);
+  world.addWire([10.3, 5.25, 16], [-16.3, 5.25, 10], 1.25);
+  world.addWire([16.3, 5.25, -10], [-10.3, 5.25, -16], 1.25);
+
+  // Biển neon quanh ngã tư
+  world.addSign(-15.9, 2.7, -19, 2.2, 1.0, 'BAR', { fg: '#ff5fb0', bg: '#170d16', glow: true, rotY: Math.PI / 2 });
+  world.addSign(14.9, 2.9, -19, 3.0, 1.1, 'HOTEL', { fg: '#57dfff', bg: '#0b1418', glow: true, rotY: -Math.PI / 2 });
+  world.addSign(-16.9, 2.6, 25, 1.8, 0.9, '24/7', { fg: '#ffd25f', bg: '#171207', glow: true, rotY: Math.PI / 2 });
+  world.addSign(13.9, 2.85, 25, 3.2, 1.0, 'NOODLES', { fg: '#ff8f4d', bg: '#180d08', glow: true, rotY: -Math.PI / 2 });
+
+  // Điều hòa, mái hiên
+  world.addAC(-15.7, 2.4, -26, Math.PI / 2);
+  world.addAC(15.3, 2.4, -26, -Math.PI / 2);
+  world.addAC(25, 2.2, 28.3, 0);
+  world.addAC(-29, 2.3, 15.7, Math.PI);
+  const awningE = world.addBox(-15.05, 2.72, -22, 1.7, 0.08, 3, 'hazard', { collide: false });
+  awningE.rotation.z = -0.16;
+  const awningW = world.addBox(14.05, 2.72, -22, 1.7, 0.08, 3, 'hazard', { collide: false });
+  awningW.rotation.z = 0.16;
+  const awningSW = world.addBox(13.05, 2.72, 22, 1.7, 0.08, 3, 'hazard', { collide: false });
+  awningSW.rotation.z = 0.16;
+  const awningS = world.addBox(-24, 2.72, 28.95, 3, 0.08, 1.7, 'hazard', { collide: false });
+  awningS.rotation.x = 0.16;
+
+  // Bồn nước + ống thông hơi trên mái
+  world.addWaterTank(-28, 4.1, 25, 1.1, 2);
+  world.addPipe([[18, 4.1, 26], [18, 5.2, 26]], 0.18, 0x6a7178);
+  world.addBox(18, 5.2, 26, 0.55, 0.12, 0.55, 'metal', { collide: false });
+
+  // Nội thất trong nhà
+  world.addBox(-28, 0, -24, 3, 0.82, 1.2, 'crate', { surface: 'wood' });
+  world.addBox(-31.3, 0, -20, 0.45, 1.9, 4.5, 'metal', { surface: 'metal' });
+  world.addBox(20, 0, 25, 2.4, 0.8, 1.1, 'crate', { surface: 'wood' });
+  world.addBox(29.3, 0, 24, 0.45, 1.8, 4.2, 'metal', { surface: 'metal' });
+
+  // Vật tư trong hẻm
+  addCar(world, -32, 6, true);
+  world.addPallet(28, 6, 0.3);
+  world.addPallet(-26, 6, -0.2, 1);
+  world.addTires(-20, -8, 3);
+  world.addTires(26, -4, 2);
+
   // Đèn trong nhà
   world.addPointLight([-24, 2.6, -22], 0xffb066, 14, 10);
   world.addPointLight([22, 2.6, 22], 0xffb066, 14, 10);
@@ -412,4 +508,32 @@ function streetLamp(world, x, z) {
   world.addBox(x + 0.35, 5.3, z, 0.8, 0.12, 0.3, 'metal', { collide: false });
   world.addLightStrip(x + 0.6, 5.15, z, 0.26, 0.16, 0.26, 0xffc06b);
   world.addPointLight([x + 0.6, 5.05, z], 0xffb066, 22, 17);
+}
+
+function solarPanel(world, x, y, z, rotY = 0) {
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, 1.5), world.materials.glass);
+  panel.position.set(x, y, z);
+  panel.rotation.x = -0.35;
+  panel.rotation.y = rotY;
+  panel.castShadow = true;
+  panel.receiveShadow = true;
+  world.group.add(panel);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      world.addBox(x + sx * 0.85, y - 0.42, z + sz * 0.45, 0.07, 0.4, 0.07, 'metal', {
+        collide: false,
+      });
+    }
+  }
+}
+
+function flagPole(world, x, z) {
+  world.addBox(x, 0, z, 0.14, 6, 0.14, 'metal', { surface: 'metal' });
+  const flag = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.8, 1.1),
+    new THREE.MeshStandardMaterial({ color: 0xb23a2e, side: THREE.DoubleSide, roughness: 0.9 }),
+  );
+  flag.position.set(x + 0.97, 5.1, z);
+  flag.castShadow = true;
+  world.group.add(flag);
 }
