@@ -17,7 +17,7 @@ let nextId = 1;
 const MAX_ROOM_PLAYERS = 16;
 const MAX_ROOMS = 200;
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const MAP_IDS = new Set(['industrial', 'desert', 'urban']);
+const MAP_IDS = new Set(['industrial', 'desert', 'urban', 'harbor', 'fortress']);
 
 function sanitizeMap(raw) {
   const id = String(raw || '').toLowerCase();
